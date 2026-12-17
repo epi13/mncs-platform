@@ -1,0 +1,56 @@
+{
+  "schema_version": "mncs-family.repository-manifest/v0alpha1",
+  "repository": "mncs-platform",
+  "revision": 1,
+  "manifest_location": "in-repository",
+  "projection_inventory": ".mncs/projections.json",
+  "authority": {
+    "note": "MNCS Platform owns experimental, platform-neutral capability contracts and provider boundaries. This repository is currently an architecture and documentation foundation; no production provider or capability API is implemented."
+  },
+  "organization": {
+    "layout": "mncs.repository-layout/1",
+    "surfaces": [
+      {
+        "path": "README.md",
+        "class": "authored",
+        "authority": "mncs-platform",
+        "note": "Authored purpose, status, scope, and architectural rationale."
+      },
+      {
+        "path": "docs/",
+        "class": "authored",
+        "authority": "mncs-platform",
+        "note": "Authored platform architecture, authority boundaries, candidate contracts, portability approach, and roadmap."
+      },
+      {
+        "path": "CONTRIBUTING.md",
+        "class": "authored",
+        "authority": "mncs-platform",
+        "note": "Authored contribution and review guidance."
+      },
+      {
+        "path": ".mncs/project.json",
+        "class": "authored",
+        "authority": "mncs-platform",
+        "note": "Repository role, authority boundary, and declared capabilities."
+      },
+      {
+        "path": ".mncs/projections.json",
+        "class": "authored",
+        "authority": "mncs-platform",
+        "note": "Ambient semantic projection declarations."
+      },
+      {
+        "path": ".mncs/project-view.json",
+        "class": "generated",
+        "artifact_class": "derived",
+        "note": "Machine-readable project view derived from the repository manifest."
+      }
+    ]
+  },
+  "contracts": {
+    "provides": [],
+    "consumes": [],
+    "tests": []
+  }
+}
