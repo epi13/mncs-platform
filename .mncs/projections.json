@@ -60,7 +60,7 @@
       ],
       "policy": "ambient-safe",
       "manual_edit_policy": "protected",
-      "verification": {"required": false},
+      "verification": {"required": true},
       "validation": {
         "format": "json",
         "schema_ref": {
