@@ -1,0 +1,74 @@
+{
+  "schema_version": "mncs.projection-inventory/1",
+  "projections": [
+    {
+      "schema_version": "mncs.semantic-projection/1",
+      "id": "mncs-platform:project-view",
+      "owner": "mncs-platform:project-manifest",
+      "template": "machine.project-view",
+      "inputs": [".mncs/project.json"],
+      "subjects": [
+        {
+          "subject": "mncs-platform:identity",
+          "slot": "repository",
+          "path": ".mncs/project.json",
+          "select": "/repository"
+        },
+        {
+          "subject": "mncs-platform:purpose",
+          "slot": "purpose",
+          "path": ".mncs/project.json",
+          "select": "/authority/note"
+        },
+        {
+          "subject": "mncs-platform:capabilities",
+          "slot": "capabilities",
+          "path": ".mncs/project.json",
+          "select": "/contracts/provides"
+        },
+        {
+          "subject": "mncs-platform:dependencies",
+          "slot": "dependencies",
+          "path": ".mncs/project.json",
+          "select": "/contracts/consumes"
+        },
+        {
+          "subject": "mncs-platform:structure",
+          "slot": "structure",
+          "path": ".mncs/project.json",
+          "select": "/organization"
+        }
+      ],
+      "output": ".mncs/project-view.json",
+      "output_kind": "whole-file",
+      "renderer": {
+        "identity": "machine.project-view",
+        "version": "1",
+        "schema_version": "mncs.semantic-state/1"
+      },
+      "provider_capability": "mncs-doc:documentation-projection",
+      "render_argv": [
+        "semantic-project",
+        "--state",
+        "{semantic}",
+        "--route",
+        "machine.project-view",
+        "--output",
+        "{artifact}/rendered.md",
+        "--provenance-out",
+        "{artifact}/receipt.json"
+      ],
+      "policy": "ambient-safe",
+      "manual_edit_policy": "protected",
+      "verification": {"required": false},
+      "validation": {
+        "format": "json",
+        "schema_ref": {
+          "repository": "MNCS-Commons",
+          "path": "schemas/project-view-1.schema.json",
+          "identity": "mncs.project-view/1"
+        }
+      }
+    }
+  ]
+}
