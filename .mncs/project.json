@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.repository-manifest/v0alpha1",
   "repository": "mncs-platform",
-  "revision": 2,
+  "revision": 3,
   "manifest_location": "in-repository",
   "projection_inventory": ".mncs/projections.json",
   "authority": {
@@ -62,6 +62,18 @@
         "evidence_refs": [
           ".mncs/projections.json"
         ]
+      },
+      {
+        "contract": "mncs-doctor.projection-health",
+        "envelope": {
+          "op": "exact",
+          "version": "1"
+        },
+        "required": true,
+        "scope": "read-only projection health classification and repair-gate evaluation for required semantic projection verification",
+        "evidence_refs": [
+          ".mncs/projections.json"
+        ]
       }
     ],
     "tests": [
@@ -69,6 +81,7 @@
         "test": "platform-project-view-registration",
         "covers": [
           "documentation-projection",
+          "projection-health",
           "mncs-platform:project-view"
         ],
         "obligation": "self",
