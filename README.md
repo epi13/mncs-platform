@@ -8,7 +8,7 @@
 
 ## Status
 
-**Experimental first provider.** This repository now defines `machine-observation/1` and includes a bounded, read-only Linux provider with conformance tests. MNCS-Alpine consumes a provider record through an MNCS-authored application, and an Environment-bound test runs that consumer. The provider is not production-hardened, its identity is not attested, its resource observations are not reservations, and no live Platform capability binding, Environment delegation, guest execution, or cross-OS portability has been established. No kernel, bootloader, hypervisor, stable API, or portability guarantee is provided.
+**Experimental first provider.** This repository defines `machine-observation/1` and includes a bounded, read-only Linux provider with conformance tests. Environment now binds the provider's declared Python invocation and runs a live, bounded observation check; current availability means the invocation substrate is present, not that provider readiness or integrity is verified. MNCS-Alpine has an MNCS-authored consumer exercised with host observations, but consumer verification through Environment and execution inside the Alpine guest remain pending. The provider is not production-hardened, its identity is not attested, its resource observations are not reservations, and cross-OS portability is unproven. No kernel, bootloader, hypervisor, stable API, or portability guarantee is provided.
 
 The near-term purpose is to make platform dependencies identifiable, separately owned, testable, and eventually replaceable as MNCS Language, Compiler, and Environment mature.
 

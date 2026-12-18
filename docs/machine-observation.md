@@ -22,6 +22,15 @@ strict byte cap. The provider does not run a shell or subprocess, access the
 network, write files, enumerate devices, or collect CPU model strings, serial
 numbers, keys, or credential files.
 
+The Environment declaration resolves this file as a `python` invocation with
+a 10-second timeout and read-only effects. The `linux-machine-observation-live`
+verification capability runs the same file once and returns its JSON output.
+Environment's `executable-present` availability result is a substrate check;
+it does not certify provider readiness or integrity. The live check has been
+demonstrated on the local Fedora 44 development host. An Alpine guest execution
+and Environment verification of the Alpine consumer are separate pending
+steps.
+
 ## Facts and authority
 
 - `schema_version` is `mncs.platform.machine-observation/1` and `provider`

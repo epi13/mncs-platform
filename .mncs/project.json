@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.repository-manifest/v0alpha1",
   "repository": "mncs-platform",
-  "revision": 4,
+  "revision": 5,
   "manifest_location": "in-repository",
   "projection_inventory": ".mncs/projections.json",
   "authority": {
@@ -69,6 +69,11 @@
         "stability": "experimental",
         "effects": ["read"],
         "fingerprint_sources": ["src/mncs_platform/linux_observe.py"],
+        "invocation": {
+          "kind": "python",
+          "path": "src/mncs_platform/linux_observe.py",
+          "timeout_seconds": 10
+        },
         "notes": "Linux provider only; identity is not attested, resource values are observations, and cross-OS portability is unproven."
       }
     ],
@@ -122,6 +127,18 @@
             "path": "target/release/mncs"
           },
           "toolchain_env": "MNCS_BIN"
+        }
+      },
+      {
+        "test": "linux-machine-observation-live",
+        "covers": ["machine-observation"],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "python3",
+            "src/mncs_platform/linux_observe.py"
+          ],
+          "timeout_seconds": 10
         }
       },
       {

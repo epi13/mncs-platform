@@ -20,6 +20,33 @@ def load_json(relative: str) -> dict:
 
 
 class ProjectionRegistrationTests(unittest.TestCase):
+    def test_machine_observation_provider_has_a_bounded_read_only_invocation(self) -> None:
+        manifest = load_json(".mncs/project.json")
+        provider = next(
+            item for item in manifest["contracts"]["provides"]
+            if item.get("contract") == "machine-observation"
+        )
+
+        self.assertEqual(provider.get("version"), "1")
+        self.assertEqual(provider.get("effects"), ["read"])
+        self.assertEqual(provider.get("fingerprint_sources"), [
+            "src/mncs_platform/linux_observe.py",
+        ])
+        self.assertEqual(provider.get("invocation"), {
+            "kind": "python",
+            "path": "src/mncs_platform/linux_observe.py",
+            "timeout_seconds": 10,
+        })
+        live_test = next(
+            item for item in manifest["contracts"]["tests"]
+            if item.get("test") == "linux-machine-observation-live"
+        )
+        self.assertEqual(live_test.get("covers"), ["machine-observation"])
+        self.assertEqual(live_test.get("command"), {
+            "argv": ["python3", "src/mncs_platform/linux_observe.py"],
+            "timeout_seconds": 10,
+        })
+
     def test_project_view_provider_is_a_required_consumed_contract(self) -> None:
         manifest = load_json(".mncs/project.json")
         inventory = load_json(".mncs/projections.json")
