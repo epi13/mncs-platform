@@ -1,11 +1,11 @@
 {
   "schema_version": "mncs-family.repository-manifest/v0alpha1",
   "repository": "mncs-platform",
-  "revision": 3,
+  "revision": 4,
   "manifest_location": "in-repository",
   "projection_inventory": ".mncs/projections.json",
   "authority": {
-    "note": "MNCS Platform owns experimental, platform-neutral capability contracts and provider boundaries. This repository is currently an architecture and documentation foundation; no production provider or capability API is implemented."
+    "note": "MNCS Platform owns platform-neutral capability contracts and provider boundaries. It includes one experimental, read-only Linux machine-observation provider and conformance tests; no production provider, stable API, attested identity or cross-OS portability guarantee is established."
   },
   "organization": {
     "layout": "mncs.repository-layout/1",
@@ -21,6 +21,18 @@
         "class": "authored",
         "authority": "mncs-platform",
         "note": "Authored platform architecture, authority boundaries, candidate contracts, portability approach, and roadmap."
+      },
+      {
+        "path": "src/",
+        "class": "authored",
+        "authority": "mncs-platform",
+        "note": "Experimental bounded Linux machine-observation provider; host-specific reads stay in this provider."
+      },
+      {
+        "path": "tests/",
+        "class": "authored",
+        "authority": "mncs-platform",
+        "note": "Provider contract conformance and project registration tests."
       },
       {
         "path": "CONTRIBUTING.md",
@@ -49,7 +61,17 @@
     ]
   },
   "contracts": {
-    "provides": [],
+    "provides": [
+      {
+        "contract": "machine-observation",
+        "version": "1",
+        "kind": "bounded-read-only-machine-observation",
+        "stability": "experimental",
+        "effects": ["read"],
+        "fingerprint_sources": ["src/mncs_platform/linux_observe.py"],
+        "notes": "Linux provider only; identity is not attested, resource values are observations, and cross-OS portability is unproven."
+      }
+    ],
     "consumes": [
       {
         "contract": "mncs-doc.documentation-projection",
@@ -100,6 +122,24 @@
             "path": "target/release/mncs"
           },
           "toolchain_env": "MNCS_BIN"
+        }
+      },
+      {
+        "test": "linux-machine-observation-conformance",
+        "covers": ["machine-observation"],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "python3",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "tests",
+            "-p",
+            "test_linux_machine_observation.py"
+          ],
+          "timeout_seconds": 30
         }
       }
     ]

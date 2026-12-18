@@ -18,13 +18,13 @@ This is a **dependency-ordered exploration**, not a dated implementation commitm
 
 **Exit condition:** at least one contract candidate has a concrete consumer, a behavioral specification, and realistic negative tests.
 
-## Phase 2 — First provider and conformance
+## Phase 2 — First provider and conformance (in progress)
 
-- Introduce an explicitly versioned contract and a Linux provider only when needed.
+- `machine-observation/1` now has an experimental, read-only Linux provider and bounded conformance tests; MNCS-Alpine is its first consumer.
 - Exercise a second constrained or independent implementation to expose accidental Linux assumptions.
 - Record performance, reliability, capability absence, and safety evidence.
 
-**Exit condition:** a consumer can change provider without semantic regressions or code changes to its domain logic.
+**Exit condition:** the same consumer can change provider without semantic regressions or code changes to its domain logic. The current host-provider proof does not satisfy this exit condition.
 
 ## Phase 3 — Environment integration
 

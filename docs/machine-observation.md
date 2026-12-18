@@ -1,0 +1,108 @@
+# Machine observation contract 1
+
+This is the first experimental Platform contract and Linux provider. It answers
+one narrow need from MNCS-Alpine: obtain a bounded, structured snapshot of the
+host operating system, architecture, runtime libc, schedulable processors,
+memory and enforced cgroup-v2 limits. The Linux-specific reads stay inside
+the provider. The emitted schema contains platform-neutral facts and stable
+source identifiers rather than Linux paths.
+
+## Record and execution
+
+The provider is `src/mncs_platform/linux_observe.py`. Run it with
+`PYTHONPATH=src python3 -m mncs_platform.linux_observe`. It writes one compact
+JSON record to stdout and no diagnostics to stdout. The record is capped at
+1024 bytes for the current MNCS application input contract. It exits without
+truncating if that bound would be exceeded.
+
+The provider reads a fixed allowlist: `/etc/os-release`, `/proc/meminfo`,
+`/proc/self/cgroup`, `/sys/fs/cgroup/{cpu.max,memory.max,memory.current}`, the
+runtime's libc report, and the process CPU affinity. Each file read has a
+strict byte cap. The provider does not run a shell or subprocess, access the
+network, write files, enumerate devices, or collect CPU model strings, serial
+numbers, keys, or credential files.
+
+## Facts and authority
+
+- `schema_version` is `mncs.platform.machine-observation/1` and `provider`
+  identifies the experimental Linux implementation.
+- `captured_at_unix_ms` is wall-clock time for the snapshot; it is not a
+  monotonic deadline or proof of freshness.
+- `machine_identity` stays unknown unless the operator supplies a non-secret
+  `--instance-id`. A supplied value is only reported as configured. The
+  provider neither generates an identity nor proves that it is unique, stable,
+  authenticated, or safe to clone.
+- `operating_system` comes from the distribution ID and version in
+  `/etc/os-release`; it omits the potentially long display name to preserve
+  the bounded application-input contract. `architecture` is normalized from
+  the runtime's architecture report.
+  `libc` is unknown unless the runtime reports GNU libc or musl; the provider
+  does not infer libc from a distribution name.
+- `schedulable_logical_count` is the process affinity set size and has a
+  companion status. `quota_millicores` reports cgroup-v2 CPU quota when
+  present, with `quota_status` set to `observed`, `unlimited`, `unsupported`,
+  or `unavailable`. It does not promise CPU time against host contention.
+- `total_bytes` and `available_bytes` are observations from Linux memory
+  information and each has a companion status. Cgroup limit and current values
+  are separate facts with their own statuses; they are not allocations and do
+  not promise that an allocation will succeed.
+- Each fact records `observed`, `configured`, `unknown`, `unavailable`,
+  `unsupported`, or `unlimited` as applicable. Group-level `source` identifiers
+  distinguish the OS release, runtime, affinity, procfs and cgroup inputs. An
+  identity's source is the optional provisioned input. No field claims `verified`.
+  `collection_status` is `complete` only when every declared dimension has an
+  acceptable observation; otherwise it is `partial`. It is not machine
+  readiness or policy approval.
+
+Environment owns freshness policy, capability selection, delegation, health
+classification, recovery and projections. This provider does not publish an
+Environment projection and does not grant authority to read or modify the
+reported resources.
+
+## Limits and failure behavior
+
+- Input reads are limited to 64 KiB each (cgroup files to 4 KiB); output is
+  limited to 1024 bytes. Reads that exceed a limit fail with a bounded reason
+  code. No values are silently truncated.
+- Only unified cgroup v2 is interpreted. A v1 or missing hierarchy is reported
+  as unsupported/unavailable, never treated as unlimited.
+- Cgroup paths are taken from the kernel's current-process entry, reject
+  parent traversal, and are resolved under the fixed cgroup root. Cgroup file
+  symlink escapes are refused.
+- Malformed units, invalid counters and unknown architecture/libc values remain
+  explicit. The provider does not guess or substitute a host-wide value for a
+  failed constrained-process observation.
+
+## Conformance and current limits
+
+`tests/test_linux_machine_observation.py` exercises ordinary and constrained
+fixtures, file and output bounds, malformed data, cgroup path escapes,
+unlimited limits, missing identity, and unknown architecture/libc. These tests
+establish behavior of this provider implementation, not portability or
+independent host attestation.
+
+The MNCS-Alpine consumer uses `mncs.std.json_cursor.v1`'s strict cursor for
+JSON grammar, then checks the experimental provider prefix, required keys,
+duplicate-key absence, and the CPU/memory integer facts it consumes. The
+consumer receives the provider record as stdin under the standard application
+context, bounded to 1024 bytes. It matches the current provider's compact
+serialization prefix; it is not a general JSON schema validator.
+
+The consumer has accepted and rejected controlled records through
+`mncs run-app` with the Language CLI/VM and the canonical `mncs-stdlib`
+library. Its observed input was a 975-byte snapshot from the local Fedora 44
+development host, with unknown machine identity and partial collection. That
+is host-backed application execution, not a native compiled binary, Alpine
+guest execution, Worker-03 execution, or a live Environment capability
+binding. The MNCS-Alpine project records exact inputs and negative outcomes in
+its local evidence.
+
+The Linux provider remains a Python host provider. Replacing it requires the
+same consumer and conformance behavior through an MNCS-owned provider
+boundary, including on the Alpine guest. Environment can run the declared
+consumer test, but live capability discovery, delegation, freshness policy,
+projections, and resource reservations remain unimplemented here.
+
+Not implemented here: monotonic timers, device inventory, process lifecycle,
+network interfaces, filesystem mutation, durable machine identity, service
+lifecycle, or hardware virtualization.

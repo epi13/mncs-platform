@@ -8,7 +8,7 @@
 
 ## Status
 
-**Architecture and documentation foundation only.** This repository does not yet implement a capability API, production providers, a kernel, a bootloader, a hypervisor, or a portability guarantee. Examples and capability families below are design candidates, not supported features.
+**Experimental first provider.** This repository now defines `machine-observation/1` and includes a bounded, read-only Linux provider with conformance tests. MNCS-Alpine consumes a provider record through an MNCS-authored application, and an Environment-bound test runs that consumer. The provider is not production-hardened, its identity is not attested, its resource observations are not reservations, and no live Platform capability binding, Environment delegation, guest execution, or cross-OS portability has been established. No kernel, bootloader, hypervisor, stable API, or portability guarantee is provided.
 
 The near-term purpose is to make platform dependencies identifiable, separately owned, testable, and eventually replaceable as MNCS Language, Compiler, and Environment mature.
 
@@ -55,6 +55,7 @@ A native MNCS object store need not adopt filesystem paths as its authoritative 
 - [Authority and scope](docs/authority.md)
 - [Architecture and integration boundaries](docs/architecture.md)
 - [Capability contract design](docs/capability-contracts.md)
+- [Machine observation contract and Linux provider](docs/machine-observation.md)
 - [Portability and verification strategy](docs/portability.md)
 - [Development roadmap](docs/roadmap.md)
 - [Architecture decision 0001: platform boundary](docs/decisions/0001-platform-boundary.md)
@@ -64,8 +65,8 @@ A native MNCS object store need not adopt filesystem paths as its authoritative 
 
 1. Inventory the Linux and host-specific dependencies that currently leak through MNCS tooling and Environment.
 2. Separate true platform mechanisms from domain responsibilities and consumer-facing projections.
-3. Specify one narrow contract, its invariants, and provider conformance cases before migrating consumers.
-4. Implement and exercise a Linux provider, including controlled failure and capability-absence cases.
+3. Exercise machine-observation/1 through MNCS-Alpine, including actual-host facts and controlled absence or malformed-input cases.
+4. Replace the temporary Python provider only when an MNCS-owned provider boundary has matching conformance evidence.
 5. Introduce additional providers only when the contracts are proven by real consumers.
 
 A minimal Linux From Scratch host on worker-03 could become a later deployment test **after** language/tool maturity, native conversion, self-compilation, and self-hosting. It is not the architectural foundation of MNCS and is not a current milestone.

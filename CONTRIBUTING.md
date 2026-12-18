@@ -1,6 +1,6 @@
 # Contributing to mncs-platform
 
-This repository is at the architecture/documentation foundation stage. Contributions should strengthen evidence, boundaries, and portability, rather than prematurely committing the project to a particular OS or kernel design.
+This repository has an experimental Linux machine-observation provider. Contributions should strengthen evidence, boundaries, and portability, rather than prematurely committing the project to a particular OS or kernel design.
 
 ## Before proposing a change
 
@@ -20,9 +20,9 @@ Prefer narrow, reviewable changes. Do not treat POSIX as the universal baseline,
 
 Keep cross-links accurate and distinguish **implemented**, **proposed**, and **future** capabilities. Changes to authority or contract semantics should include an architecture decision record in `docs/decisions/`.
 
-## Code changes (when development begins)
+## Code changes
 
-Include conformance tests and evidence for error handling, cancellation, resource bounds, and relevant security properties. A passing mock alone is not sufficient to claim portability. Do not add heavyweight dependencies or central request brokers without measured justification.
+Include conformance tests and evidence for error handling, cancellation, resource bounds, and relevant security properties. A passing mock alone is not sufficient to claim portability. Keep providers read-only and bounded unless a contract explicitly requires otherwise. Do not add heavyweight dependencies or central request brokers without measured justification.
 
 ## License
 
