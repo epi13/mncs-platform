@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.repository-manifest/v0alpha1",
   "repository": "mncs-platform",
-  "revision": 1,
+  "revision": 2,
   "manifest_location": "in-repository",
   "projection_inventory": ".mncs/projections.json",
   "authority": {
@@ -50,7 +50,45 @@
   },
   "contracts": {
     "provides": [],
-    "consumes": [],
-    "tests": []
+    "consumes": [
+      {
+        "contract": "mncs-doc.documentation-projection",
+        "envelope": {
+          "op": "exact",
+          "version": "1"
+        },
+        "required": true,
+        "scope": "read-only rendering of this repository's declared project-view projection",
+        "evidence_refs": [
+          ".mncs/projections.json"
+        ]
+      }
+    ],
+    "tests": [
+      {
+        "test": "platform-project-view-registration",
+        "covers": [
+          "documentation-projection",
+          "mncs-platform:project-view"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "python3",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "tests"
+          ],
+          "timeout_seconds": 30,
+          "toolchain": {
+            "repository": "mncs-language",
+            "path": "target/release/mncs"
+          },
+          "toolchain_env": "MNCS_BIN"
+        }
+      }
+    ]
   }
 }

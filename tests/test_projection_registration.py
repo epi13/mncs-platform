@@ -1,0 +1,80 @@
+"""Registration checks for the ambient project-view projection."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_json(relative: str) -> dict:
+    value = json.loads((ROOT / relative).read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise AssertionError(f"{relative} must contain a JSON object")
+    return value
+
+
+class ProjectionRegistrationTests(unittest.TestCase):
+    def test_project_view_provider_is_a_required_consumed_contract(self) -> None:
+        manifest = load_json(".mncs/project.json")
+        inventory = load_json(".mncs/projections.json")
+        consumes = {
+            item["contract"]: item
+            for item in manifest["contracts"]["consumes"]
+        }
+
+        projections = inventory.get("projections", [])
+        self.assertTrue(projections, "the semantic projection inventory must not be empty")
+        for projection in projections:
+            provider = projection.get("provider_capability")
+            self.assertIsInstance(provider, str)
+            provider_contract = provider.replace(":", ".", 1)
+            self.assertIn(provider_contract, consumes)
+            dependency = consumes[provider_contract]
+            self.assertEqual(dependency.get("envelope"), {"op": "exact", "version": "1"})
+            self.assertIs(dependency.get("required"), True)
+
+    def test_language_runtime_is_selected_as_protected_read_only_toolchain(self) -> None:
+        manifest = load_json(".mncs/project.json")
+        environment = load_json(".mncs/project-environment.json")
+        intent = environment["intent"]
+        self.assertEqual(environment["workspace_scope"]["repositories"], [
+            "mncs-platform", "mncs-language",
+        ])
+        self.assertEqual(intent["repositories"], ["mncs-platform"])
+        self.assertEqual(intent["protected_repositories"], ["mncs-language"])
+
+        tests = manifest["contracts"]["tests"]
+        contract = next(
+            item for item in tests
+            if item.get("test") == "platform-project-view-registration"
+        )
+        command = contract["command"]
+        self.assertEqual(command.get("toolchain"), {
+            "repository": "mncs-language",
+            "path": "target/release/mncs",
+        })
+        self.assertEqual(command.get("toolchain_env"), "MNCS_BIN")
+
+    def test_selected_language_runtime_is_executable(self) -> None:
+        configured = os.environ.get("MNCS_BIN")
+        self.assertTrue(configured, "Environment must bind the declared MNCS_BIN toolchain")
+        binary = Path(configured)
+        self.assertTrue(binary.is_file(), f"selected MNCS binary is missing: {binary}")
+        self.assertTrue(os.access(binary, os.X_OK), f"selected MNCS binary is not executable: {binary}")
+
+        result = subprocess.run(
+            [str(binary), "--version"], capture_output=True, text=True,
+            timeout=10, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr[-1000:])
+        self.assertIn("mncs", result.stdout.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()
