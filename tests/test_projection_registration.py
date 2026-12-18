@@ -39,6 +39,30 @@ class ProjectionRegistrationTests(unittest.TestCase):
             self.assertEqual(dependency.get("envelope"), {"op": "exact", "version": "1"})
             self.assertIs(dependency.get("required"), True)
 
+    def test_required_projection_health_gate_is_a_read_only_dependency(self) -> None:
+        manifest = load_json(".mncs/project.json")
+        inventory = load_json(".mncs/projections.json")
+        consumes = {
+            item["contract"]: item
+            for item in manifest["contracts"]["consumes"]
+        }
+
+        dependency = consumes["mncs-doctor.projection-health"]
+        self.assertEqual(dependency.get("envelope"), {"op": "exact", "version": "1"})
+        self.assertIs(dependency.get("required"), True)
+        self.assertIn("read-only", dependency.get("scope", ""))
+        self.assertEqual(dependency.get("evidence_refs"), [".mncs/projections.json"])
+
+        projection = next(
+            item for item in inventory["projections"]
+            if item.get("id") == "mncs-platform:project-view"
+        )
+        self.assertIs(projection.get("verification", {}).get("required"), True)
+        self.assertIn("projection-health", next(
+            item for item in manifest["contracts"]["tests"]
+            if item.get("test") == "platform-project-view-registration"
+        )["covers"])
+
     def test_language_runtime_is_selected_as_protected_read_only_toolchain(self) -> None:
         manifest = load_json(".mncs/project.json")
         environment = load_json(".mncs/project-environment.json")
