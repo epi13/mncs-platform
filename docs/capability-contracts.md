@@ -56,8 +56,27 @@ For each capability:
 
 A mock provider may test consumer behavior, but it does not establish host portability or satisfy security guarantees. Conformance must include real provider tests and fault-injection where feasible.
 
-## Example: clocks (illustrative only)
+## Experimental contract: clock observation
 
-A request for elapsed time must specify monotonic behavior and how suspend, rollback, and measurement uncertainty are treated. A wall-clock timestamp is a different capability with different failure modes. The Linux provider may use Linux clocks; the consumer should not need to know the system call used.
+`clock-observation/1` is the first experimental contract beyond machine
+inventory. It provides one bounded read-only wall and monotonic sample. It does
+not provide timers, deadlines, sleeps, synchronization, or authority to set a
+clock. Environment coordinates freshness policy, capability selection and
+projection; the provider returns observations.
 
-This example intentionally avoids defining a final function signature.
+The portable record keeps these concerns separate:
+
+- Wall time has an explicit epoch and unit, reports resolution separately from
+  accuracy, and describes whether its source may be adjusted.
+- Monotonic time has no portable epoch, carries a provider-declared scope and
+  suspend behavior, and must not go backwards within one sample.
+- A monotonic bracket shows when the wall sample was taken without implying
+  exact simultaneity or a bound on wall-clock accuracy.
+- Unsupported, unavailable, and inconsistent readings remain explicit; a
+  provider must not substitute wall time for a missing monotonic source.
+
+Linux is the only current provider. Its clock identifiers and OS-specific
+behavior stay inside that provider; other providers may report different
+suspend and adjustment behavior under the same experimental contract. See
+[clock observation](clock-observation.md) for the record and current Linux
+realization.

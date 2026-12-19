@@ -8,7 +8,7 @@
 
 ## Status
 
-**Experimental first provider.** This repository defines `machine-observation/1` and includes a bounded, read-only Linux provider with conformance tests. Environment now binds the provider's declared Python invocation and runs a live, bounded observation check; current availability means the invocation substrate is present, not that provider readiness or integrity is verified. MNCS-Alpine has an MNCS-authored consumer exercised with host observations, but consumer verification through Environment and execution inside the Alpine guest remain pending. The provider is not production-hardened, its identity is not attested, its resource observations are not reservations, and cross-OS portability is unproven. No kernel, bootloader, hypervisor, stable API, or portability guarantee is provided.
+**Experimental Linux providers.** This repository defines `machine-observation/1` and `clock-observation/1`, each with a bounded, read-only Linux provider and conformance tests. Environment binds declared Python invocations and can run live provider checks; current availability means the invocation substrate is present, not that provider readiness or integrity is verified. MNCS-Alpine has an MNCS-authored consumer for machine observations exercised with host data. The clock provider has no MNCS-Alpine consumer yet. Alpine guest execution of either provider and consumer verification through Environment remain separate steps. Neither provider is production-hardened, and cross-OS portability is unproven. Machine identity is not attested, resource observations are not reservations, and wall-clock accuracy is unknown. No kernel, bootloader, hypervisor, stable API, or portability guarantee is provided.
 
 The near-term purpose is to make platform dependencies identifiable, separately owned, testable, and eventually replaceable as MNCS Language, Compiler, and Environment mature.
 
@@ -56,6 +56,7 @@ A native MNCS object store need not adopt filesystem paths as its authoritative 
 - [Architecture and integration boundaries](docs/architecture.md)
 - [Capability contract design](docs/capability-contracts.md)
 - [Machine observation contract and Linux provider](docs/machine-observation.md)
+- [Clock observation contract and Linux provider](docs/clock-observation.md)
 - [Portability and verification strategy](docs/portability.md)
 - [Development roadmap](docs/roadmap.md)
 - [Architecture decision 0001: platform boundary](docs/decisions/0001-platform-boundary.md)

@@ -5,7 +5,7 @@
   "manifest_location": "in-repository",
   "projection_inventory": ".mncs/projections.json",
   "authority": {
-    "note": "MNCS Platform owns platform-neutral capability contracts and provider boundaries. It includes one experimental, read-only Linux machine-observation provider and conformance tests; no production provider, stable API, attested identity or cross-OS portability guarantee is established."
+    "note": "MNCS Platform owns platform-neutral capability contracts and provider boundaries. It includes experimental, read-only Linux machine and clock observation providers with conformance tests; no production provider, stable API, attested identity or cross-OS portability guarantee is established."
   },
   "organization": {
     "layout": "mncs.repository-layout/1",
@@ -26,7 +26,7 @@
         "path": "src/",
         "class": "authored",
         "authority": "mncs-platform",
-        "note": "Experimental bounded Linux machine-observation provider; host-specific reads stay in this provider."
+        "note": "Experimental bounded Linux machine and clock observation providers; host-specific reads stay in these providers."
       },
       {
         "path": "tests/",
@@ -75,6 +75,20 @@
           "timeout_seconds": 10
         },
         "notes": "Linux provider only; identity is not attested, resource values are observations, and cross-OS portability is unproven."
+      },
+      {
+        "contract": "clock-observation",
+        "version": "1",
+        "kind": "bounded-read-only-wall-and-monotonic-clock-observation",
+        "stability": "experimental",
+        "effects": ["read"],
+        "fingerprint_sources": ["src/mncs_platform/clock_observe.py"],
+        "invocation": {
+          "kind": "python",
+          "path": "src/mncs_platform/clock_observe.py",
+          "timeout_seconds": 10
+        },
+        "notes": "Linux provider only; wall-clock accuracy is unknown, monotonic samples are boot-scoped and exclude suspend, and cross-OS portability is unproven."
       }
     ],
     "consumes": [
@@ -155,6 +169,36 @@
             "tests",
             "-p",
             "test_linux_machine_observation.py"
+          ],
+          "timeout_seconds": 30
+        }
+      },
+      {
+        "test": "linux-clock-observation-live",
+        "covers": ["clock-observation"],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "python3",
+            "src/mncs_platform/clock_observe.py"
+          ],
+          "timeout_seconds": 10
+        }
+      },
+      {
+        "test": "linux-clock-observation-conformance",
+        "covers": ["clock-observation"],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "python3",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "tests",
+            "-p",
+            "test_linux_clock_observation.py"
           ],
           "timeout_seconds": 30
         }

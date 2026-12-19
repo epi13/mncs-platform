@@ -18,9 +18,10 @@ This is a **dependency-ordered exploration**, not a dated implementation commitm
 
 **Exit condition:** at least one contract candidate has a concrete consumer, a behavioral specification, and realistic negative tests.
 
-## Phase 2 — First provider and conformance (in progress)
+## Phase 2 — Providers and conformance (in progress)
 
 - `machine-observation/1` now has an experimental, read-only Linux provider and bounded conformance tests; MNCS-Alpine is its first consumer.
+- `clock-observation/1` has a separate experimental, read-only Linux provider and bounded conformance tests. Its wall-clock accuracy is unknown; its monotonic sample is boot-scoped and excludes suspend. No MNCS-Alpine consumer is registered yet.
 - Exercise a second constrained or independent implementation to expose accidental Linux assumptions.
 - Record performance, reliability, capability absence, and safety evidence.
 

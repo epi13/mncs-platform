@@ -47,6 +47,46 @@ class ProjectionRegistrationTests(unittest.TestCase):
             "timeout_seconds": 10,
         })
 
+    def test_clock_observation_provider_and_checks_are_declared(self) -> None:
+        manifest = load_json(".mncs/project.json")
+        provider = next(
+            item for item in manifest["contracts"]["provides"]
+            if item.get("contract") == "clock-observation"
+        )
+
+        self.assertEqual(provider.get("version"), "1")
+        self.assertEqual(provider.get("stability"), "experimental")
+        self.assertEqual(provider.get("effects"), ["read"])
+        self.assertEqual(provider.get("fingerprint_sources"), [
+            "src/mncs_platform/clock_observe.py",
+        ])
+        self.assertEqual(provider.get("invocation"), {
+            "kind": "python",
+            "path": "src/mncs_platform/clock_observe.py",
+            "timeout_seconds": 10,
+        })
+        live_test = next(
+            item for item in manifest["contracts"]["tests"]
+            if item.get("test") == "linux-clock-observation-live"
+        )
+        self.assertEqual(live_test.get("covers"), ["clock-observation"])
+        self.assertEqual(live_test.get("command"), {
+            "argv": ["python3", "src/mncs_platform/clock_observe.py"],
+            "timeout_seconds": 10,
+        })
+        conformance = next(
+            item for item in manifest["contracts"]["tests"]
+            if item.get("test") == "linux-clock-observation-conformance"
+        )
+        self.assertEqual(conformance.get("covers"), ["clock-observation"])
+        self.assertEqual(conformance.get("command"), {
+            "argv": [
+                "python3", "-m", "unittest", "discover", "-s", "tests",
+                "-p", "test_linux_clock_observation.py",
+            ],
+            "timeout_seconds": 30,
+        })
+
     def test_project_view_provider_is_a_required_consumed_contract(self) -> None:
         manifest = load_json(".mncs/project.json")
         inventory = load_json(".mncs/projections.json")
