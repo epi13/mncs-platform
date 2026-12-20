@@ -60,11 +60,25 @@ exits with a bounded `provider-unavailable:linux-required` diagnostic.
 failures. Both are provider evidence, not proof of clock accuracy or
 cross-OS portability.
 
+## MNCS-Alpine evidence
+
+On 2026-12-19, this provider ran under Python 3.14.11 in a disposable Alpine
+3.25.1 x86_64 guest and emitted a complete 649-byte record. The guest invocation
+used pinned SSH directly; Environment did not invoke the provider inside the
+guest. The retained record reports unknown wall-clock accuracy, as required by
+the contract.
+
+MNCS-Alpine now registers an MNCS consumer for this record. Its Environment-
+hosted verification accepted the captured guest record and rejected seven
+invalid variants. This checks the consumer against one retained guest sample;
+the MNCS application itself has not yet run inside Alpine. Only the provider
+source file was copied over SSH; Python was installed from Alpine packages.
+The pinned `mncs-stdlib` archive was not transferred.
+
 ## Consumer limits
 
-This provider has not yet been consumed by an MNCS-Alpine workload. A consumer
-must state whether its duration should include suspension, must use one
-provider and one boot scope for a monotonic difference, and must not treat
-resolution as accuracy. Timer delivery, wake-from-suspend behavior,
-cross-machine synchronization and durable time authority remain outside this
-contract.
+The consumer is not yet running inside an MNCS-Alpine guest. It must state
+whether its duration should include suspension, use one provider and one boot
+scope for a monotonic difference, and avoid treating resolution as accuracy.
+Timer delivery, wake-from-suspend behavior, cross-machine synchronization and
+durable time authority remain outside this contract.

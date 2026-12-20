@@ -21,7 +21,8 @@ This is a **dependency-ordered exploration**, not a dated implementation commitm
 ## Phase 2 — Providers and conformance (in progress)
 
 - `machine-observation/1` now has an experimental, read-only Linux provider and bounded conformance tests; MNCS-Alpine is its first consumer.
-- `clock-observation/1` has a separate experimental, read-only Linux provider and bounded conformance tests. Its wall-clock accuracy is unknown; its monotonic sample is boot-scoped and excludes suspend. No MNCS-Alpine consumer is registered yet.
+- `clock-observation/1` has a separate experimental, read-only Linux provider and bounded conformance tests. Its wall-clock accuracy is unknown; its monotonic sample is boot-scoped and excludes suspend. The provider has run in a disposable Alpine 3.25.1 x86_64 guest under Python 3.14.11 and produced a complete record through a direct pinned-SSH invocation.
+- MNCS-Alpine registers an MNCS clock consumer. Its Environment-hosted verification accepted the retained guest record and rejected seven invalid variants. The consumer application has not yet run inside Alpine, and the guest provider invocation was not mediated by Environment.
 - Exercise a second constrained or independent implementation to expose accidental Linux assumptions.
 - Record performance, reliability, capability absence, and safety evidence.
 
