@@ -42,14 +42,15 @@ On 2026-12-20, the pushed-main machine-observation provider from revision
 `a4d455d65c75b47372c0392408bf5b6c287350ab` was copied to Alpine guest
 `mx-20261220-1`; the 19,262-byte source copy matched SHA-256
 `d8a34864d6574b4299133a9e2634ed657db5f43e3e4dec9de502b68b5c7dd672`. The
-tracked consumer verifier ran the provider under Python 3 and consumed it with
-the guest-built native musl Language CLI. It exited successfully, accepting one
-valid record and rejecting six invalid inputs. The verifier confirmed that the
-provider returned nonempty JSON within the 1,024-byte bound, but did not retain
-the record or exact byte count. This is direct pinned-SSH guest evidence; it
-does not establish a native Platform service or Environment-bound guest
-execution. The detailed receipt is maintained by the local, non-Git
-`mncs-alpine` project.
+updated consumer verifier ran the provider under Python 3 and consumed it with
+the guest-built native musl Language CLI. It exited successfully, accepting two
+valid records (including unknown machine identity) and rejecting 12 invalid
+inputs. The verifier confirmed that the provider returned nonempty JSON within
+the 1,024-byte bound, but did not retain the record or exact byte count. This
+is direct pinned-SSH guest evidence; it does not establish a native Platform
+service or Environment-bound guest execution. The detailed receipt is
+maintained by the local, non-Git `mncs-alpine` project as
+`evidence/2026-12-20-mx-20261220-1-platform-observation-consumer-verification-current-main.json`.
 
 Neither provider is production-hardened, and cross-OS portability is unproven.
 Machine identity is not attested, resource observations are not reservations,

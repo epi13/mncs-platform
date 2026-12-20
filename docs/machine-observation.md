@@ -100,8 +100,10 @@ tests establish behavior of this provider implementation, not portability or
 independent host attestation.
 
 The MNCS-Alpine consumer uses `mncs.std.json_cursor.v1`'s strict cursor for
-JSON grammar, then checks the experimental provider prefix, required keys,
-duplicate-key absence, and the CPU/memory integer facts it consumes. The
+JSON grammar, then checks the experimental provider prefix, required keys and
+uniqueness across machine identity, operating system, architecture, libc,
+processor, and memory facts. It validates recognized collection and fact
+statuses and the positive processor and memory constraints it consumes. The
 consumer receives the provider record as stdin under the standard application
 context, bounded to 1024 bytes. It matches the current provider's compact
 serialization prefix; it is not a general JSON schema validator.
@@ -117,27 +119,31 @@ observed machine-ID fingerprint and partial collection status; the normal CLI
 failed because its full record exceeded 1024 bytes. This verified the guest
 identity path, but did not produce a full record for the MNCS consumer.
 
-The current worktree removes the duplicate per-count processor status and
-keeps `processors.status` as that fact's status. Its 15 conformance tests pass,
-including an Alpine-shaped fixture with an observed machine ID and non-unified
-cgroups that renders within the 1024-byte bound. The pushed-main source from
-revision `a4d455d65c75b47372c0392408bf5b6c287350ab` was subsequently copied to
+The current provider worktree removes the duplicate per-count processor status
+and keeps `processors.status` as that fact's status. Its 15 conformance tests
+pass, including an Alpine-shaped fixture with an observed machine ID and
+non-unified cgroups that renders within the 1024-byte bound. The pushed-main
+source from revision `a4d455d65c75b47372c0392408bf5b6c287350ab` was copied to
 Alpine guest `mx-20261220-1` and its SHA-256 was verified as
 `d8a34864d6574b4299133a9e2634ed657db5f43e3e4dec9de502b68b5c7dd672`. The
-captured verifier run exited 0: it accepted one valid record and rejected six
+updated verifier run exited 0: it accepted two valid records and rejected 12
 invalid inputs while using the guest-built native musl Language CLI. Its
 provider subprocess returned nonempty JSON within the 1024-byte input bound.
 The verifier does not retain that provider record or its exact byte count, so
 the guest evidence establishes bounded end-to-end consumer acceptance without
-preserving the raw observation. The earlier invocation whose output and exit
-code were lost is excluded from the result. The detailed receipt is in the
-local, non-Git `mncs-alpine` project.
+preserving the raw observation. The detailed receipt is in the local, non-Git
+`mncs-alpine` project as
+`evidence/2026-12-20-mx-20261220-1-platform-observation-consumer-verification-current-main.json`.
 
 The live Fedora 44 observation with identity observed and complete collection
-is evidence for revision `2f3ac4f64a66c6941702d1c22fc19bee0f8ccd5a`;
-Environment's declared consumer verification is a separate host-side check.
-The MNCS-Alpine project records exact inputs and negative outcomes in its local
-evidence.
+is evidence for revision `2f3ac4f64a66c6941702d1c22fc19bee0f8ccd5a`.
+Environment's current registered consumer check also passed two valid inputs
+and rejected 12 invalid inputs on the Fedora host. That Environment binding
+resolved its selected Platform checkout at revision
+`8ea4439f9020a96062a99838b531ec4ea376ffb0`, so this is attributed to that
+provider source; the current-main provider has the direct Alpine guest result
+above. The MNCS-Alpine project records exact consumer inputs and outcomes in
+its local evidence.
 
 The Linux provider remains Python implementation code, not an MNCS-owned
 Platform service. Replacing it requires the
