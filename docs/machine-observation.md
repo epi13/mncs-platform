@@ -106,18 +106,25 @@ serialization prefix; it is not a general JSON schema validator.
 
 The consumer has accepted and rejected controlled records through
 `mncs run-app` with the Language CLI/VM and the canonical `mncs-stdlib`
-library. Its observed input was a 975-byte snapshot from the local Fedora 44
-development host, with unknown machine identity and partial collection. That
-is host-backed application execution, not a native compiled binary, Alpine
-guest execution, Worker-03 execution, or a live Environment capability
-binding. The MNCS-Alpine project records exact inputs and negative outcomes in
-its local evidence.
+library. The 975-byte Fedora 44 input recorded by the earlier consumer run came
+from Platform revision `8ea4439f9020a96062a99838b531ec4ea376ffb0`; it reported
+unknown machine identity and partial collection. Later runs exercised that
+provider and consumer inside Alpine, but the new machine-ID fingerprint
+behavior in this revision has not yet been rerun in the guest. The consumer
+still runs through the Language VM rather than as a native compiled binary.
+This revision passes 14 bounded Linux conformance tests and a live Fedora 44
+observation with machine identity observed and collection complete.
+Environment's declared consumer verification is a separate host-side check.
+The MNCS-Alpine project records exact inputs and negative outcomes in its
+local evidence.
 
-The Linux provider remains a Python host provider. Replacing it requires the
+The Linux provider remains Python implementation code, not an MNCS-owned
+Platform service. Replacing it requires the
 same consumer and conformance behavior through an MNCS-owned provider
-boundary, including on the Alpine guest. Environment can run the declared
-consumer test, but live capability discovery, delegation, freshness policy,
-projections, and resource reservations remain unimplemented here.
+boundary, including the new identity behavior on the Alpine guest. Environment
+can run the declared consumer test, but live capability discovery, delegation,
+freshness policy, projections, and resource reservations remain unimplemented
+here.
 
 Not implemented here: monotonic timers, device inventory, process lifecycle,
 network interfaces, filesystem mutation, durable machine identity, service
