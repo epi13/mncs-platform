@@ -62,23 +62,39 @@ cross-OS portability.
 
 ## MNCS-Alpine evidence
 
-On 2026-12-19, this provider ran under Python 3.14.11 in a disposable Alpine
-3.25.1 x86_64 guest and emitted a complete 649-byte record. The guest invocation
-used pinned SSH directly; Environment did not invoke the provider inside the
-guest. The retained record reports unknown wall-clock accuracy, as required by
-the contract.
+On 2026-12-19, the provider from `mncs-platform` commit
+`8f4db82879d911f75fed04e248090579cb063c0f` ran under Python 3.14.11 in
+disposable Alpine 3.25.1 x86_64 guest `mx-20261219-4` and emitted a complete
+649-byte record with
+SHA-256 `cfc0a892b85f2dc28ab6ff933379db904a79c4e2a0b4cd1959d68f899dce10f0`.
+The guest invocation used pinned SSH directly; Environment did not invoke the
+provider inside the guest. The record reports unknown wall-clock accuracy, as
+required by the contract.
 
-MNCS-Alpine now registers an MNCS consumer for this record. Its Environment-
-hosted verification accepted the captured guest record and rejected seven
-invalid variants. This checks the consumer against one retained guest sample;
-the MNCS application itself has not yet run inside Alpine. Only the provider
-source file was copied over SSH; Python was installed from Alpine packages.
-The pinned `mncs-stdlib` archive was not transferred.
+The MNCS-Alpine consumer passed an Environment-hosted verification against
+that retained record, accepting one valid input and rejecting seven invalid
+variants. On 2026-12-20, the consumer application also ran inside identity-
+rotated Alpine clone `mx-20261220-1` through the MNCS Language VM, both before
+and after a guest-only reboot. Each run accepted the same valid record and
+rejected all seven invalid variants. The guest used a host-built glibc CLI
+through `gcompat`; this establishes application execution in the Language VM
+inside Alpine, not native musl execution or a standalone Platform service.
+The provider result was captured earlier on `mx-20261219-4`; the guest run did
+not perform a live Environment-directed provider invocation. Its application
+descriptor, MNCS source, captured provider receipt, and verifier were
+transferred into a clone that already had six hash-verified Stdlib modules.
+No Stdlib archive or module files were transferred for this consumer run.
+
+The detailed guest-side records are maintained by the local, non-Git
+`mncs-alpine` project in `evidence/2026-12-20-mx-20261220-1-platform-clock-consumer.json`
+and `evidence/2026-12-20-mx-20261220-1-guest-verification.json`.
 
 ## Consumer limits
 
-The consumer is not yet running inside an MNCS-Alpine guest. It must state
-whether its duration should include suspension, use one provider and one boot
-scope for a monotonic difference, and avoid treating resolution as accuracy.
-Timer delivery, wake-from-suspend behavior, cross-machine synchronization and
-durable time authority remain outside this contract.
+The consumer has run inside Alpine, but only as an application through the
+Language VM and a host-built CLI; it is not a standalone Platform service. A
+consumer must state whether its duration should include suspension, use one
+provider and one boot scope for a monotonic difference, and avoid treating
+resolution as accuracy. Timer delivery, wake-from-suspend behavior,
+cross-machine synchronization and durable time authority remain outside this
+contract.

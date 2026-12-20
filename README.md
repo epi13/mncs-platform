@@ -8,7 +8,28 @@
 
 ## Status
 
-**Experimental Linux providers.** This repository defines `machine-observation/1` and `clock-observation/1`, each with a bounded, read-only Linux provider and conformance tests. Environment binds declared Python invocations and can run live provider checks; current availability means the invocation substrate is present, not that provider readiness or integrity is verified. MNCS-Alpine has MNCS-authored consumers for both observations. The clock consumer passed an Environment-hosted check against a retained record captured from a disposable Alpine 3.25.1 x86_64 guest, and the provider ran in that guest under Python 3.14.11. The provider was invoked directly over pinned SSH, and the MNCS consumer has not yet run inside Alpine. Neither provider is production-hardened, and cross-OS portability is unproven. Machine identity is not attested, resource observations are not reservations, and wall-clock accuracy is unknown. No kernel, bootloader, hypervisor, stable API, or portability guarantee is provided.
+**Experimental Linux providers.** This repository defines `machine-observation/1` and
+`clock-observation/1`, each with a bounded, read-only Linux provider and conformance
+tests. Environment binds declared Python invocations and can run live provider
+checks; current availability means the invocation substrate is present, not that
+provider readiness or integrity is verified.
+
+MNCS-Alpine has MNCS-authored consumers for both observations. The clock provider
+from `mncs-platform` commit `8f4db82879d911f75fed04e248090579cb063c0f` ran under
+Python 3.14.11 in Alpine 3.25.1. Its retained 649-byte record was consumed by the
+MNCS application in an identity-rotated Alpine clone before and after a
+guest-only reboot. The application accepted one valid record and rejected seven
+invalid variants on both boots. It ran through the MNCS Language VM using a
+host-built glibc CLI under `gcompat`; this does not establish native musl
+execution, a standalone Platform service, or Environment-directed guest
+invocation. The record SHA-256 is
+`cfc0a892b85f2dc28ab6ff933379db904a79c4e2a0b4cd1959d68f899dce10f0`; detailed
+receipts are maintained by the local, non-Git `mncs-alpine` project.
+
+Neither provider is production-hardened, and cross-OS portability is unproven.
+Machine identity is not attested, resource observations are not reservations,
+and wall-clock accuracy is unknown. No kernel, bootloader, hypervisor, stable
+API, or portability guarantee is provided.
 
 The near-term purpose is to make platform dependencies identifiable, separately owned, testable, and eventually replaceable as MNCS Language, Compiler, and Environment mature.
 
@@ -66,7 +87,7 @@ A native MNCS object store need not adopt filesystem paths as its authoritative 
 
 1. Inventory the Linux and host-specific dependencies that currently leak through MNCS tooling and Environment.
 2. Separate true platform mechanisms from domain responsibilities and consumer-facing projections.
-3. Exercise machine-observation/1 through MNCS-Alpine, including actual-host facts and controlled absence or malformed-input cases.
+3. Exercise machine-observation/1 and clock-observation/1 through MNCS-Alpine, including actual-host facts and controlled absence or malformed-input cases.
 4. Replace the temporary Python provider only when an MNCS-owned provider boundary has matching conformance evidence.
 5. Introduce additional providers only when the contracts are proven by real consumers.
 
