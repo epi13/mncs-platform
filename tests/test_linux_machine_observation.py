@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import io
+import hashlib
 import sys
 import tempfile
 import unittest
@@ -56,6 +57,7 @@ class LinuxMachineObservationTests(unittest.TestCase):
         self.assertEqual(snapshot["collection_status"], "partial")
         self.assertEqual(snapshot["machine_identity"]["status"], "unknown")
         self.assertIsNone(snapshot["machine_identity"]["value"])
+        self.assertEqual(snapshot["machine_identity"]["reason"], "machine-id-missing")
         self.assertEqual(snapshot["operating_system"]["distribution_id"], "alpine")
         self.assertEqual(snapshot["operating_system"]["version"], "3.25.1")
         self.assertEqual(snapshot["architecture"]["value"], "x86_64")
@@ -68,7 +70,50 @@ class LinuxMachineObservationTests(unittest.TestCase):
         self.assertEqual(snapshot["memory"]["limit_bytes"], 1_073_741_824)
         self.assertEqual(snapshot["memory"]["current_bytes"], 536_870_912)
 
+    def test_machine_id_is_observed_as_a_stable_bounded_fingerprint(self) -> None:
+        machine_id = "0123456789abcdef0123456789abcdef"
+        (self.etc / "machine-id").write_text(machine_id + "\n", encoding="ascii")
+
+        first = provider.observe(paths=self.paths, captured_at_unix_ms=1)
+        second = provider.observe(paths=self.paths, captured_at_unix_ms=2)
+
+        expected = hashlib.sha256(machine_id.encode("ascii")).hexdigest()[:32]
+        self.assertEqual(first["machine_identity"], {
+            "status": "observed",
+            "value": expected,
+            "source": "machine-id-sha256-128",
+        })
+        self.assertEqual(second["machine_identity"]["value"], expected)
+        self.assertNotIn(machine_id, json.dumps(first))
+        self.assertEqual(first["collection_status"], "complete")
+        self.assertLessEqual(len(provider.render(first)), provider.MAX_OUTPUT_BYTES)
+
+    def test_invalid_and_uninitialized_machine_ids_are_not_observed(self) -> None:
+        for machine_id, status, reason in (
+            ("a" * 31, "unavailable", "machine-id-invalid-data"),
+            ("g" * 32, "unavailable", "machine-id-invalid-data"),
+            ("0" * 32, "unknown", "machine-id-uninitialized"),
+        ):
+            with self.subTest(machine_id=machine_id):
+                (self.etc / "machine-id").write_text(machine_id, encoding="ascii")
+                identity = provider.observe(paths=self.paths, captured_at_unix_ms=1)["machine_identity"]
+                self.assertEqual(identity["status"], status)
+                self.assertEqual(identity["reason"], reason)
+                self.assertIsNone(identity["value"])
+
+    def test_machine_id_symlink_is_not_followed(self) -> None:
+        outside = self.root / "outside-machine-id"
+        outside.write_text("0123456789abcdef0123456789abcdef\n", encoding="ascii")
+        (self.etc / "machine-id").symlink_to(outside)
+
+        identity = provider.observe(paths=self.paths, captured_at_unix_ms=1)["machine_identity"]
+
+        self.assertEqual(identity["status"], "unavailable")
+        self.assertEqual(identity["reason"], "machine-id-symlink")
+        self.assertIsNone(identity["value"])
+
     def test_only_reports_a_provisioned_identity_and_does_not_claim_uniqueness(self) -> None:
+        (self.etc / "machine-id").write_text("0123456789abcdef0123456789abcdef\n", encoding="ascii")
         snapshot = provider.observe(paths=self.paths, instance_id="alpine-candidate-17", captured_at_unix_ms=1)
 
         self.assertEqual(snapshot["machine_identity"], {

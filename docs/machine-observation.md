@@ -37,10 +37,15 @@ steps.
   identifies the experimental Linux implementation.
 - `captured_at_unix_ms` is wall-clock time for the snapshot; it is not a
   monotonic deadline or proof of freshness.
-- `machine_identity` stays unknown unless the operator supplies a non-secret
-  `--instance-id`. A supplied value is only reported as configured. The
-  provider neither generates an identity nor proves that it is unique, stable,
-  authenticated, or safe to clone.
+- `machine_identity` reports a non-secret `--instance-id` as configured when
+  the operator supplies one. Otherwise the Linux provider reads a regular,
+  non-symlink `/etc/machine-id`, accepts 32 hexadecimal digits with an optional
+  trailing newline, and reports the first 128 bits of its SHA-256 digest.
+  Missing or all-zero values remain unknown; malformed, unreadable, or
+  symlinked inputs are unavailable. The fingerprint does not reveal the raw
+  machine ID, but it is stable and correlatable. It does not prove uniqueness,
+  attestation, or authenticity. Cloned guests must rotate their machine ID
+  before boot.
 - `operating_system` comes from the distribution ID and version in
   `/etc/os-release`; it omits the potentially long display name to preserve
   the bounded application-input contract. `architecture` is normalized from
@@ -58,7 +63,8 @@ steps.
 - Each fact records `observed`, `configured`, `unknown`, `unavailable`,
   `unsupported`, or `unlimited` as applicable. Group-level `source` identifiers
   distinguish the OS release, runtime, affinity, procfs and cgroup inputs. An
-  identity's source is the optional provisioned input. No field claims `verified`.
+  identity's status and source distinguish an explicitly configured ID from
+  the Linux machine-ID fingerprint. No field claims `verified`.
   `collection_status` is `complete` only when every declared dimension has an
   acceptable observation; otherwise it is `partial`. It is not machine
   readiness or policy approval.
@@ -86,8 +92,9 @@ reported resources.
 
 `tests/test_linux_machine_observation.py` exercises ordinary and constrained
 fixtures, file and output bounds, malformed data, cgroup path escapes,
-unlimited limits, missing identity, and unknown architecture/libc. These tests
-establish behavior of this provider implementation, not portability or
+unlimited limits, missing and uninitialized identity, malformed and symlinked
+machine IDs, stable bounded fingerprints, and unknown architecture/libc. These
+tests establish behavior of this provider implementation, not portability or
 independent host attestation.
 
 The MNCS-Alpine consumer uses `mncs.std.json_cursor.v1`'s strict cursor for

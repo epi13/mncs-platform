@@ -8,10 +8,13 @@ never writes to the host, and emits one bounded JSON record.
 from __future__ import annotations
 
 import argparse
+import errno
+import hashlib
 import json
 import os
 import platform
 import re
+import stat
 import sys
 import time
 from dataclasses import dataclass
@@ -26,6 +29,8 @@ MAX_CGROUP_FILE_BYTES = 4_096
 MAX_OUTPUT_BYTES = 1_024
 MAX_SIGNED_VALUE = (1 << 63) - 1
 INSTANCE_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}\Z")
+MACHINE_ID_PATTERN = re.compile(r"[0-9a-fA-F]{32}\Z")
+MAX_MACHINE_ID_BYTES = 128
 
 
 @dataclass(frozen=True)
@@ -365,6 +370,61 @@ def _validate_instance_id(instance_id: str | None) -> str | None:
     return instance_id
 
 
+def _machine_identity(paths: LinuxPaths, instance_id: str | None) -> dict[str, Any]:
+    """Observe a bounded fingerprint of the installed Linux machine ID."""
+
+    configured_id = _validate_instance_id(instance_id)
+    if configured_id is not None:
+        return _fact("configured", configured_id)
+
+    nofollow = getattr(os, "O_NOFOLLOW", None)
+    if nofollow is None:
+        return _fact("unavailable", None, reason="machine-id-nofollow-unsupported")
+
+    descriptor: int | None = None
+    try:
+        descriptor = os.open(
+            paths.etc / "machine-id",
+            os.O_RDONLY | nofollow | getattr(os, "O_CLOEXEC", 0) | os.O_NONBLOCK,
+        )
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            return _fact("unavailable", None, reason="machine-id-not-regular")
+        with os.fdopen(descriptor, "rb") as stream:
+            descriptor = None
+            data = stream.read(MAX_MACHINE_ID_BYTES + 1)
+    except FileNotFoundError:
+        return _fact("unknown", None, reason="machine-id-missing")
+    except PermissionError:
+        return _fact("unavailable", None, reason="machine-id-permission-denied")
+    except OSError as error:
+        reason = "machine-id-symlink" if error.errno == errno.ELOOP else "machine-id-read-failed"
+        return _fact("unavailable", None, reason=reason)
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+
+    if len(data) > MAX_MACHINE_ID_BYTES:
+        return _fact("unavailable", None, reason="machine-id-too-large")
+    try:
+        value = data.decode("ascii")
+    except UnicodeDecodeError:
+        return _fact("unavailable", None, reason="machine-id-invalid-encoding")
+    if value.endswith("\n"):
+        value = value[:-1]
+    if not MACHINE_ID_PATTERN.fullmatch(value):
+        return _fact("unavailable", None, reason="machine-id-invalid-data")
+    normalized = value.lower()
+    if normalized == "0" * 32:
+        return _fact("unknown", None, reason="machine-id-uninitialized")
+
+    fingerprint = hashlib.sha256(normalized.encode("ascii")).hexdigest()[:32]
+    return {
+        "status": "observed",
+        "value": fingerprint,
+        "source": "machine-id-sha256-128",
+    }
+
+
 def observe(
     *,
     paths: LinuxPaths = LinuxPaths(),
@@ -379,11 +439,7 @@ def observe(
     if type(captured_at_unix_ms) is not int or not 0 <= captured_at_unix_ms <= MAX_SIGNED_VALUE:
         raise ValueError("capture timestamp must be a nonnegative signed 64-bit integer")
 
-    identity = (
-        _fact("configured", configured_id)
-        if configured_id is not None
-        else _fact("unknown", None, reason="not-configured")
-    )
+    identity = _machine_identity(paths, configured_id)
     operating_system = _operating_system(paths)
     architecture = _architecture()
     libc = _libc()
@@ -392,7 +448,7 @@ def observe(
     memory_total, memory_available = _memory_info(paths)
 
     required_facts = (
-        identity["status"] == "configured",
+        identity["status"] in {"configured", "observed"},
         operating_system["status"] == "observed",
         architecture["status"] == "observed",
         libc["status"] == "observed",

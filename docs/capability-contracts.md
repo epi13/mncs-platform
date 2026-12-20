@@ -42,6 +42,8 @@ Domain models, project identity, environmental scheduling *policy*, and presenta
 
 A provider must declare supported contract versions and limits as **facts**, not optimistic promises. Discovery should include unsupported features and explain relevant constraints. A consumer must be able to require a guarantee and receive an explicit refusal if it cannot be met.
 
+The experimental Linux machine-observation/1 provider reports machine_identity as configured when the caller supplies --instance-id. Otherwise it observes a regular, non-symlink /etc/machine-id and emits the first 128 bits of its SHA-256 digest with source machine-id-sha256-128. A missing or uninitialized file remains unknown; malformed, unreadable, or symlinked input is unavailable. This fingerprint avoids returning the raw machine ID, but it is still stable and correlatable. It does not prove uniqueness or attestation, and cloned guests must rotate their machine ID before boot.
+
 Two providers that expose the same method names but differ in cancellation, write durability, clock semantics, security enforcement, or error handling are **not interchangeable** without contract reconciliation.
 
 ## Conformance strategy
