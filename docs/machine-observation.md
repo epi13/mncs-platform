@@ -52,8 +52,10 @@ steps.
   the runtime's architecture report.
   `libc` is unknown unless the runtime reports GNU libc or musl; the provider
   does not infer libc from a distribution name.
-- `schedulable_logical_count` is the process affinity set size and has a
-  companion status. `quota_millicores` reports cgroup-v2 CPU quota when
+- `schedulable_logical_count` is the process affinity set size; its status is
+  `processors.status`. The record omits a duplicate per-count status to stay
+  inside the MNCS application's 1024-byte input bound.
+  `quota_millicores` reports cgroup-v2 CPU quota when
   present, with `quota_status` set to `observed`, `unlimited`, `unsupported`,
   or `unavailable`. It does not promise CPU time against host contention.
 - `total_bytes` and `available_bytes` are observations from Linux memory
@@ -108,20 +110,28 @@ The consumer has accepted and rejected controlled records through
 `mncs run-app` with the Language CLI/VM and the canonical `mncs-stdlib`
 library. The 975-byte Fedora 44 input recorded by the earlier consumer run came
 from Platform revision `8ea4439f9020a96062a99838b531ec4ea376ffb0`; it reported
-unknown machine identity and partial collection. Later runs exercised that
-provider and consumer inside Alpine, but the new machine-ID fingerprint
-behavior in this revision has not yet been rerun in the guest. The consumer
-still runs through the Language VM rather than as a native compiled binary.
-This revision passes 14 bounded Linux conformance tests and a live Fedora 44
-observation with machine identity observed and collection complete.
-Environment's declared consumer verification is a separate host-side check.
-The MNCS-Alpine project records exact inputs and negative outcomes in its
-local evidence.
+unknown machine identity and partial collection. On 2026-12-20, the exact
+provider source from revision `2f3ac4f64a66c6941702d1c22fc19bee0f8ccd5a` was
+run on the serial-pinned Alpine 3.25.1 guest. A filtered call returned an
+observed machine-ID fingerprint and partial collection status; the normal CLI
+failed because its full record exceeded 1024 bytes. This verified the guest
+identity path, but did not produce a full record for the MNCS consumer.
+
+The current worktree removes the duplicate per-count processor status and
+keeps `processors.status` as that fact's status. Its 15 conformance tests pass,
+including an Alpine-shaped fixture with an observed machine ID and non-unified
+cgroups that renders within the 1024-byte bound. This compact-output change
+has not yet been copied to the guest. The consumer still runs through the
+Language VM rather than as a native compiled binary. The live Fedora 44
+observation with identity observed and complete collection is evidence for
+revision `2f3ac4f64a66c6941702d1c22fc19bee0f8ccd5a`; Environment's declared
+consumer verification is a separate host-side check. The MNCS-Alpine project
+records exact inputs and negative outcomes in its local evidence.
 
 The Linux provider remains Python implementation code, not an MNCS-owned
 Platform service. Replacing it requires the
 same consumer and conformance behavior through an MNCS-owned provider
-boundary, including the new identity behavior on the Alpine guest. Environment
+boundary, including the full machine-ID record through the Alpine consumer. Environment
 can run the declared consumer test, but live capability discovery, delegation,
 freshness policy, projections, and resource reservations remain unimplemented
 here.

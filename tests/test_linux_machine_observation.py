@@ -63,7 +63,8 @@ class LinuxMachineObservationTests(unittest.TestCase):
         self.assertEqual(snapshot["architecture"]["value"], "x86_64")
         self.assertEqual(snapshot["libc"]["value"], "gnu")
         self.assertEqual(snapshot["processors"]["schedulable_logical_count"], 4)
-        self.assertEqual(snapshot["processors"]["schedulable_logical_count_status"], "observed")
+        self.assertEqual(snapshot["processors"]["status"], "observed")
+        self.assertNotIn("schedulable_logical_count_status", snapshot["processors"])
         self.assertEqual(snapshot["processors"]["quota_millicores"], 1500)
         self.assertEqual(snapshot["memory"]["total_bytes"], 2_147_483_648)
         self.assertEqual(snapshot["memory"]["available_bytes"], 1_073_741_824)
@@ -87,6 +88,34 @@ class LinuxMachineObservationTests(unittest.TestCase):
         self.assertNotIn(machine_id, json.dumps(first))
         self.assertEqual(first["collection_status"], "complete")
         self.assertLessEqual(len(provider.render(first)), provider.MAX_OUTPUT_BYTES)
+
+    def test_alpine_machine_id_with_nonunified_cgroup_fits_consumer_bound(self) -> None:
+        machine_id = "0123456789abcdef0123456789abcdef"
+        (self.etc / "machine-id").write_text(machine_id + "\n", encoding="ascii")
+        (self.proc / "meminfo").write_text(
+            "MemTotal:       2023880 kB\nMemAvailable:    1809768 kB\n",
+            encoding="ascii",
+        )
+        (self.proc / "self" / "cgroup").write_text(
+            "1:cpu,cpuacct,memory:/\n", encoding="ascii"
+        )
+
+        with patch.object(provider.platform, "libc_ver", return_value=("musl", "1")), \
+             patch.object(provider.os, "sched_getaffinity", return_value={0, 1}):
+            snapshot = provider.observe(
+                paths=self.paths,
+                captured_at_unix_ms=1_797_792_000_000,
+            )
+
+        self.assertEqual(snapshot["collection_status"], "partial")
+        self.assertEqual(snapshot["machine_identity"]["status"], "observed")
+        self.assertEqual(snapshot["processors"]["status"], "observed")
+        self.assertEqual(snapshot["processors"]["quota_status"], "unsupported")
+        self.assertEqual(snapshot["processors"]["quota_reason"], "not-unified-cgroup-v2")
+        self.assertEqual(snapshot["memory"]["limit_status"], "unsupported")
+        rendered = provider.render(snapshot)
+        self.assertLessEqual(len(rendered), provider.MAX_OUTPUT_BYTES)
+        self.assertEqual(json.loads(rendered), snapshot)
 
     def test_invalid_and_uninitialized_machine_ids_are_not_observed(self) -> None:
         for machine_id, status, reason in (

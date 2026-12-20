@@ -474,7 +474,6 @@ def observe(
             "status": processor_count["status"],
             "source": "affinity+cgroup-v2",
             "schedulable_logical_count": processor_count["value"],
-            "schedulable_logical_count_status": processor_count["status"],
             "quota_millicores": cpu_quota["value"],
             "quota_status": cpu_quota["status"],
             **({} if "reason" not in cpu_quota else {"quota_reason": cpu_quota["reason"]}),
