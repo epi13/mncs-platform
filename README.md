@@ -19,12 +19,24 @@ from `mncs-platform` commit `8f4db82879d911f75fed04e248090579cb063c0f` ran under
 Python 3.14.11 in Alpine 3.25.1. Its retained 649-byte record was consumed by the
 MNCS application in an identity-rotated Alpine clone before and after a
 guest-only reboot. The application accepted one valid record and rejected seven
-invalid variants on both boots. It ran through the MNCS Language VM using a
-host-built glibc CLI under `gcompat`; this does not establish native musl
-execution, a standalone Platform service, or Environment-directed guest
-invocation. The record SHA-256 is
+invalid variants on both boots. That run used a host-built glibc CLI under
+`gcompat`; it did not establish native musl execution, a standalone Platform
+service, or Environment-directed guest invocation. The record SHA-256 is
 `cfc0a892b85f2dc28ab6ff933379db904a79c4e2a0b4cd1959d68f899dce10f0`; detailed
 receipts are maintained by the local, non-Git `mncs-alpine` project.
+
+A later run copied a guest-built musl CLI from `mx-20261219-4` into the
+identity-rotated `mx-20261220-1` clone under a separate filename. Its SHA-256
+matched the source; Alpine resolved the musl loader and `libgcc_s.so.1`, and
+Language inventory reported profile `0.19`. The same MNCS clock consumer
+accepted one valid record and rejected seven invalid variants before and after
+reboot. It used the six individually hash-verified Stdlib modules already in
+the clone; no application files, module files, or Stdlib archive were
+transferred for this run. This demonstrates native musl CLI execution of the
+consumer in the Language VM. The provider remains Python, the run used direct
+strict SSH, and it does not establish a native Platform service or
+Environment-directed guest invocation. The detailed receipt remains in
+`mncs-alpine/evidence/2026-12-20-mx-20261220-1-native-musl-platform-clock-consumer.json`.
 
 Neither provider is production-hardened, and cross-OS portability is unproven.
 Machine identity is not attested, resource observations are not reservations,

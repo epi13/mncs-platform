@@ -85,16 +85,27 @@ descriptor, MNCS source, captured provider receipt, and verifier were
 transferred into a clone that already had six hash-verified Stdlib modules.
 No Stdlib archive or module files were transferred for this consumer run.
 
+A later run copied the guest-built native musl Language CLI from
+`mx-20261219-4` into the separate `mx-20261220-1` clone under a distinct
+filename. Its SHA-256 matched the source; `ldd` resolved the musl loader and
+`libgcc_s.so.1`, and Language inventory reported profile `0.19`. The consumer
+again accepted one valid record and rejected seven invalid variants, both
+before and after reboot. The boot ID changed while the saved SSH host key
+remained stable. The clone already contained six individually hash-verified
+modules, so no application files, module files, or full Stdlib archive were
+transferred for this run. Detailed evidence is maintained in the local,
+non-Git `mncs-alpine/evidence/2026-12-20-mx-20261220-1-native-musl-platform-clock-consumer.json`.
+
 The detailed guest-side records are maintained by the local, non-Git
 `mncs-alpine` project in `evidence/2026-12-20-mx-20261220-1-platform-clock-consumer.json`
 and `evidence/2026-12-20-mx-20261220-1-guest-verification.json`.
 
 ## Consumer limits
 
-The consumer has run inside Alpine, but only as an application through the
-Language VM and a host-built CLI; it is not a standalone Platform service. A
-consumer must state whether its duration should include suspension, use one
-provider and one boot scope for a monotonic difference, and avoid treating
-resolution as accuracy. Timer delivery, wake-from-suspend behavior,
-cross-machine synchronization and durable time authority remain outside this
-contract.
+The consumer has run inside Alpine as an application through the Language VM,
+including through a guest-built native musl CLI; it is not a standalone
+Platform service and the provider remains Python. A consumer must state
+whether its duration should include suspension, use one provider and one boot
+scope for a monotonic difference, and avoid treating resolution as accuracy.
+Timer delivery, wake-from-suspend behavior, cross-machine synchronization and
+durable time authority remain outside this contract.
