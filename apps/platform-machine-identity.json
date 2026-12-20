@@ -1,0 +1,11 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs.platform.machine_identity",
+  "source": "../programs/platform-machine-identity.mncs",
+  "module": "mncs.platform.machine_identity",
+  "entry_function": "main",
+  "profile": "0.19",
+  "libraries": [],
+  "environment_keys": [],
+  "required_capabilities": []
+}

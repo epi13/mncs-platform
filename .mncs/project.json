@@ -1,11 +1,11 @@
 {
   "schema_version": "mncs-family.repository-manifest/v0alpha1",
   "repository": "mncs-platform",
-  "revision": 5,
+  "revision": 6,
   "manifest_location": "in-repository",
   "projection_inventory": ".mncs/projections.json",
   "authority": {
-    "note": "MNCS Platform owns platform-neutral capability contracts and provider boundaries. It includes experimental, read-only Linux machine and clock observation providers with conformance tests; no production provider, stable API, attested identity or cross-OS portability guarantee is established."
+    "note": "MNCS Platform owns platform-neutral capability contracts and provider boundaries. It includes experimental, read-only Linux machine and clock observation providers, plus an MNCS machine-ID normalization and fingerprint application over a bounded typed stdin view. The application is not yet a Linux provider; no production provider, stable API, attested identity or cross-OS portability guarantee is established."
   },
   "organization": {
     "layout": "mncs.repository-layout/1",
@@ -27,6 +27,18 @@
         "class": "authored",
         "authority": "mncs-platform",
         "note": "Experimental bounded Linux machine and clock observation providers; host-specific reads stay in these providers."
+      },
+      {
+        "path": "programs/",
+        "class": "authored",
+        "authority": "mncs-platform",
+        "note": "MNCS-native bounded machine identity value processing; host path access remains outside the application."
+      },
+      {
+        "path": "apps/",
+        "class": "authored",
+        "authority": "mncs-platform",
+        "note": "Native application descriptors for bounded application inputs and declared capability requirements."
       },
       {
         "path": "tests/",
@@ -201,6 +213,29 @@
             "test_linux_clock_observation.py"
           ],
           "timeout_seconds": 30
+        }
+      },
+      {
+        "test": "native-machine-identity-conformance",
+        "covers": ["machine-identity-native-value", "mncs-platform:machine-identity-native"],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "python3",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "tests",
+            "-p",
+            "test_native_machine_identity.py"
+          ],
+          "timeout_seconds": 120,
+          "toolchain": {
+            "repository": "mncs-language",
+            "path": "target/release/mncs"
+          },
+          "toolchain_env": "MNCS_BIN"
         }
       }
     ]

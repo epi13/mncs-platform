@@ -1,0 +1,127 @@
+{
+  "schema_version": "mncs.platform.native-machine-identity-evidence/1",
+  "identity": "ev_platform_native_machine_identity_app_20261220",
+  "recorded_at": "2026-12-20T23:57:45Z",
+  "scope": {
+    "repository": "mncs-platform",
+    "branch": "campaign/alpine-native-machine-identity-20261220",
+    "base_revision": "f269f6bb159ff4cff8fd6bbe3440cc6cd790deae",
+    "worktree": "mncs-platform/.worktrees/alpine-native-machine-identity-20261220"
+  },
+  "artifacts": [
+    {
+      "path": "programs/platform-machine-identity.mncs",
+      "sha256": "07e6fd34b96d26dbe45cc87c3c3afa0aa2e6d9a9eab3cc7ef9891c0855c6cd9f",
+      "role": "MNCS-native bounded machine-id validation and fingerprint computation"
+    },
+    {
+      "path": "apps/platform-machine-identity.json",
+      "sha256": "bded8ae3cda14e6460e77ea213829084da20cec11b9dd61d65e999c7f75d2d00",
+      "role": "native application descriptor"
+    },
+    {
+      "path": "tests/test_native_machine_identity.py",
+      "sha256": "b821c3fa596def94c7da990b19fbb2d9a2ef15082ce75f85f3903faed7685a07",
+      "role": "positive and negative application conformance tests"
+    },
+    {
+      "path": "tests/test_projection_registration.py",
+      "sha256": "f8825c358b3a09e5b0d0b05849be0752b7d3b13982ca75c935d4b1387aeb871e",
+      "role": "project registration conformance for the native application and test binding"
+    },
+    {
+      "path": ".mncs/project.json",
+      "sha256": "3dcc41b3d6a11a765e5d241015c32d0bb0cc4ac0ba73bf84272484a30421f326",
+      "role": "registered Platform conformance test and project authority"
+    }
+  ],
+  "toolchain": {
+    "repository": "mncs-language",
+    "revision": "6fc0a13cd427c33e361474095c7b3a2817c06948",
+    "binary_path": "mncs-language/target/release/mncs",
+    "binary_sha256": "1ff6bd8ffe7c18091d1fba44b3be5257daafbb7230ace348fab32b2aaaed987d"
+  },
+  "standard_library": {
+    "repository": "mncs-stdlib",
+    "revision": "7f1d3bae9ab676c45b73811cdb2e5827658c69ff",
+    "modules": [
+      "mncs.std.application.v1",
+      "mncs.std.json_emit.v1",
+      "mncs.std.sha256.v1"
+    ]
+  },
+  "verification": {
+    "command": "MNCS_BIN=<selected Language CLI> python3 -m unittest discover -s tests -v",
+    "result": "pass",
+    "total_tests": 35,
+    "duration_seconds": 20.716,
+    "native_identity_tests": {
+      "result": "pass",
+      "cases": 4,
+      "covered": [
+        "uppercase normalization, optional newline and known SHA-256 prefix",
+        "all-zero identity returns unknown",
+        "empty, malformed length, malformed character and non-ASCII inputs return unavailable",
+        "65-byte machine-id value returns unavailable",
+        "launcher rejects stdin beyond its 1,024-byte bound",
+        "bounded JSON output with no diagnostics on success"
+      ]
+    },
+    "host_invocation": {
+      "result": "pass",
+      "input_adapter": "bounded Linux O_NOFOLLOW regular-file read of /etc/machine-id, then typed application stdin",
+      "input_bytes": 33,
+      "status": "observed",
+      "output_bytes": 64,
+      "output_sha256": "b32346c270dce14ff608229665d4f6a5072df6b3d96699210ad0f196663ed51a",
+      "stderr_bytes": 0,
+      "identity_value_retained": false
+    },
+    "alpine_guest_invocation": {
+      "result": "pass",
+      "guest": {
+        "run_id": "mx-20261220-1",
+        "release": "3.25.1",
+        "architecture": "x86_64",
+        "hostname": "mncs-mx-20261220-1-8f61b0ec8dd5f1c1",
+        "ssh_host_key_fingerprint": "SHA256:CK0hFP37vBozh90Oma2GDCauNL05NgWZFO7dt2C6MnM"
+      },
+      "native_cli": {
+        "path": "/home/mncs/bin/mncs-native-musl-b91ae8cd",
+        "sha256": "b91ae8cd492c8161db91687138b746761fda45c86f1a59caf99b3461bc1a16cb",
+        "provenance_receipt": "mncs-alpine/evidence/2026-12-20-mx-20261220-1-native-musl-platform-clock-consumer.json"
+      },
+      "guest_input_adapter": "Python opened /etc/machine-id with O_NOFOLLOW, checked regular-file type, bounded the read to 65 bytes, then passed at most 64 bytes to the MNCS application's typed stdin",
+      "source_sha256": "07e6fd34b96d26dbe45cc87c3c3afa0aa2e6d9a9eab3cc7ef9891c0855c6cd9f",
+      "descriptor_sha256": "bded8ae3cda14e6460e77ea213829084da20cec11b9dd61d65e999c7f75d2d00",
+      "input_bytes": 33,
+      "status": "observed",
+      "output_bytes": 64,
+      "output_sha256": "087390b7d836faddf196af6fb2047f20eca801bb7b967773968d410313d5554b",
+      "stderr_bytes": 0,
+      "identity_value_retained": false,
+      "disk": {
+        "stopped_sha256_before_boot": "bb3cadeff3589b5c75c48856cb4e6441608b4db5c4b94cb4af5378a9fc715d60",
+        "stopped_sha256_after_run": "03f36fb4bc1052e69c17e8fa2322e413c5deda793a379f76bdd126c71596c4f7",
+        "virtual_size_bytes": 8589934592,
+        "qemu_active_after_run": false,
+        "qemu_img_check": "passed; no errors",
+        "base_sha256_before_and_after": "658bf1e9b117baf8aee2e359a8c9b6f6f46b2f6846b5be58cd2d5cc00ed8f9e6",
+        "base_unchanged": true
+      },
+      "cleanup": {
+        "guest_source_and_descriptor_removed": true,
+        "guest_shutdown": "clean doas poweroff",
+        "tunnel_closed": true,
+        "temporary_known_hosts_removed": true
+      },
+      "initial_grant_read_attempt": "The existing guest CLI did not accept --grant-read; the app uses the standard typed stdin boundary, and the temporary adapter supplied the no-follow bounded file read."
+    }
+  },
+  "limitations": [
+    "The application performs value validation and hashing but has no host path or file-type semantics.",
+    "Host and guest file reads used temporary Python adapters; no native Linux provider or resident Platform service is established.",
+    "The app is not integrated with the full machine-observation provider output or its Environment binding.",
+    "No attestation, uniqueness, cross-OS portability, Environment-bound guest execution, or service lifecycle is established."
+  ]
+}

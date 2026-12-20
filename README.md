@@ -8,11 +8,18 @@
 
 ## Status
 
-**Experimental Linux providers.** This repository defines `machine-observation/1` and
-`clock-observation/1`, each with a bounded, read-only Linux provider and conformance
-tests. Environment binds declared Python invocations and can run live provider
-checks; current availability means the invocation substrate is present, not that
-provider readiness or integrity is verified.
+**Experimental Linux providers and one native identity application.** This
+repository defines `machine-observation/1` and `clock-observation/1`, each with
+a bounded, read-only Linux provider and conformance tests. Environment binds
+declared Python invocations and can run live provider checks; current
+availability means the invocation substrate is present, not that provider
+readiness or integrity is verified.
+
+An MNCS application now validates and fingerprints a machine-ID value from a
+single bounded stdin view. Its conformance test covers canonicalization,
+hashing, uninitialized identity, malformed data and the runtime input bound.
+The application does not open Linux paths itself and is not yet a
+machine-observation provider. See the [machine identity note](docs/machine-identity.md).
 
 MNCS-Alpine has MNCS-authored consumers for both observations. The clock provider
 from `mncs-platform` commit `8f4db82879d911f75fed04e248090579cb063c0f` ran under
@@ -103,6 +110,7 @@ A native MNCS object store need not adopt filesystem paths as its authoritative 
 - [Architecture and integration boundaries](docs/architecture.md)
 - [Capability contract design](docs/capability-contracts.md)
 - [Machine observation contract and Linux provider](docs/machine-observation.md)
+- [Native machine identity application](docs/machine-identity.md)
 - [Clock observation contract and Linux provider](docs/clock-observation.md)
 - [Portability and verification strategy](docs/portability.md)
 - [Development roadmap](docs/roadmap.md)

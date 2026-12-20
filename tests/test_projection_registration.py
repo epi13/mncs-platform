@@ -20,6 +20,25 @@ def load_json(relative: str) -> dict:
 
 
 class ProjectionRegistrationTests(unittest.TestCase):
+    def test_native_machine_identity_application_is_registered_with_conformance(self) -> None:
+        manifest = load_json(".mncs/project.json")
+        descriptor = load_json("apps/platform-machine-identity.json")
+        conformance = next(
+            item for item in manifest["contracts"]["tests"]
+            if item.get("test") == "native-machine-identity-conformance"
+        )
+
+        self.assertEqual(conformance.get("covers"), [
+            "machine-identity-native-value",
+            "mncs-platform:machine-identity-native",
+        ])
+        self.assertEqual(conformance["command"].get("toolchain_env"), "MNCS_BIN")
+        self.assertEqual(descriptor.get("application_identity"), "mncs.platform.machine_identity")
+        self.assertEqual(descriptor.get("module"), "mncs.platform.machine_identity")
+        self.assertEqual(descriptor.get("required_capabilities"), [])
+        source = ROOT / descriptor["source"].replace("../", "")
+        self.assertTrue(source.is_file(), f"native machine identity source is missing: {source}")
+
     def test_machine_observation_provider_has_a_bounded_read_only_invocation(self) -> None:
         manifest = load_json(".mncs/project.json")
         provider = next(
