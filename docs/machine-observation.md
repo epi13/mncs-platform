@@ -27,9 +27,12 @@ a 10-second timeout and read-only effects. The `linux-machine-observation-live`
 verification capability runs the same file once and returns its JSON output.
 Environment's `executable-present` availability result is a substrate check;
 it does not certify provider readiness or integrity. The live check has been
-demonstrated on the local Fedora 44 development host. An Alpine guest execution
-and Environment verification of the Alpine consumer are separate pending
-steps.
+demonstrated on the local Fedora 44 development host. The pushed-main provider
+and MNCS consumer have also run together on a disposable Alpine guest. That
+direct pinned-SSH run did not invoke the guest through Environment; an
+Environment-bound guest invocation and registered Alpine consumer check remain
+separate pending steps. See
+[`evidence/2026-12-21-mx-20261220-1-platform-observation-current-main-recheck.json`](../evidence/2026-12-21-mx-20261220-1-platform-observation-current-main-recheck.json).
 
 ## Facts and authority
 
@@ -123,17 +126,17 @@ The current provider worktree removes the duplicate per-count processor status
 and keeps `processors.status` as that fact's status. Its 15 conformance tests
 pass, including an Alpine-shaped fixture with an observed machine ID and
 non-unified cgroups that renders within the 1024-byte bound. The pushed-main
-source from revision `a4d455d65c75b47372c0392408bf5b6c287350ab` was copied to
-Alpine guest `mx-20261220-1` and its SHA-256 was verified as
+source from Platform revision `c767c7971626bd1041733bfd891438647f194ea2` was
+copied to Alpine guest `mx-20261220-1`; its 19,262-byte source matched SHA-256
 `d8a34864d6574b4299133a9e2634ed657db5f43e3e4dec9de502b68b5c7dd672`. The
-updated verifier run exited 0: it accepted two valid records and rejected 12
-invalid inputs while using the guest-built native musl Language CLI. Its
-provider subprocess returned nonempty JSON within the 1024-byte input bound.
-The verifier does not retain that provider record or its exact byte count, so
-the guest evidence establishes bounded end-to-end consumer acceptance without
-preserving the raw observation. The detailed receipt is in the local, non-Git
-`mncs-alpine` project as
-`evidence/2026-12-20-mx-20261220-1-platform-observation-consumer-verification-current-main.json`.
+provider ran once and returned 1,007 bytes with SHA-256
+`b78d506fd81a9e0a10755073c4e1c235e418db257babcdcf7fee2732b6661757`, within
+the 1,024-byte consumer bound. The updated verifier exited 0, accepting two
+valid records and rejecting 12 invalid inputs through the guest-built native
+musl Language CLI. The raw provider record was not retained. The exact
+source and consumer hashes, output digest, guest key pin, shutdown state, and
+disk checks are recorded in
+[`evidence/2026-12-21-mx-20261220-1-platform-observation-current-main-recheck.json`](../evidence/2026-12-21-mx-20261220-1-platform-observation-current-main-recheck.json).
 
 The live Fedora 44 observation with identity observed and complete collection
 is evidence for revision `2f3ac4f64a66c6941702d1c22fc19bee0f8ccd5a`.

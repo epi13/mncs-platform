@@ -49,19 +49,18 @@ strict SSH, and it does not establish a native Platform service or
 Environment-directed guest invocation. The detailed receipt remains in
 `mncs-alpine/evidence/2026-12-20-mx-20261220-1-native-musl-platform-clock-consumer.json`.
 
-On 2026-12-20, the pushed-main machine-observation provider from revision
-`a4d455d65c75b47372c0392408bf5b6c287350ab` was copied to Alpine guest
-`mx-20261220-1`; the 19,262-byte source copy matched SHA-256
-`d8a34864d6574b4299133a9e2634ed657db5f43e3e4dec9de502b68b5c7dd672`. The
-updated consumer verifier ran the provider under Python 3 and consumed it with
-the guest-built native musl Language CLI. It exited successfully, accepting two
-valid records (including unknown machine identity) and rejecting 12 invalid
-inputs. The verifier confirmed that the provider returned nonempty JSON within
-the 1,024-byte bound, but did not retain the record or exact byte count. This
-is direct pinned-SSH guest evidence; it does not establish a native Platform
-service or Environment-bound guest execution. The detailed receipt is
-maintained by the local, non-Git `mncs-alpine` project as
-`evidence/2026-12-20-mx-20261220-1-platform-observation-consumer-verification-current-main.json`.
+On 2026-12-21, the pushed-main machine-observation provider from Platform
+revision `c767c7971626bd1041733bfd891438647f194ea2` was copied to Alpine guest
+`mx-20261220-1`; the 19,262-byte source matched SHA-256
+`d8a34864d6574b4299133a9e2634ed657db5f43e3e4dec9de502b68b5c7dd672`. Python
+ran the provider once and produced 1,007 bytes with SHA-256
+`b78d506fd81a9e0a10755073c4e1c235e418db257babcdcf7fee2732b6661757`. The
+updated consumer verifier exited successfully, accepting two valid records
+and rejecting 12 invalid inputs through the guest-built native musl Language
+CLI. The raw record was not retained. This is direct pinned-SSH guest evidence;
+it does not establish a native Platform service or Environment-bound guest
+execution. The exact receipt is in
+[`evidence/2026-12-21-mx-20261220-1-platform-observation-current-main-recheck.json`](evidence/2026-12-21-mx-20261220-1-platform-observation-current-main-recheck.json).
 
 Neither provider is production-hardened, and cross-OS portability is unproven.
 Machine identity is not attested, resource observations are not reservations,

@@ -1,0 +1,66 @@
+{
+  "schema": "mncs-platform.alpine-machine-observation-current-main-recheck/1",
+  "evidence_date_utc": "2026-12-21",
+  "campaign_id": "cmp_mncs_alpine_platform_fs_identity_20261221",
+  "result": "PASS",
+  "platform_provider": {
+    "repository": "mncs-platform",
+    "source_revision": "c767c7971626bd1041733bfd891438647f194ea2",
+    "path": "src/mncs_platform/linux_observe.py",
+    "bytes": 19262,
+    "sha256": "d8a34864d6574b4299133a9e2634ed657db5f43e3e4dec9de502b68b5c7dd672",
+    "provider_invocations": 1,
+    "output_bytes": 1007,
+    "consumer_input_limit_bytes": 1024,
+    "output_sha256": "b78d506fd81a9e0a10755073c4e1c235e418db257babcdcf7fee2732b6661757",
+    "raw_record_retained": false
+  },
+  "mncs_consumer": {
+    "runtime_binary": "/home/mncs/bin/mncs-native-musl-b91ae8cd",
+    "runtime_library": "/opt/mncs/library",
+    "verifier": {
+      "path": "scripts/verify-platform-observation.py",
+      "bytes": 8795,
+      "sha256": "1735f177c7afa828bda5188b8d1efe9bb2d013b3a250cdb8859b42a236ee658a"
+    },
+    "program": {
+      "path": "programs/platform-observation.mncs",
+      "bytes": 19880,
+      "sha256": "36a4ec280f94371144cf8d39c98145674b2fb38688b0aa4b37c2f9f688ae7191"
+    },
+    "application_descriptor": {
+      "path": "apps/platform-observation.json",
+      "bytes": 340,
+      "sha256": "6f108f5980c42fcdb54331a5655d4f50ab581d221c272fb3c7c762599a8ad7c8"
+    },
+    "verifier_exit_code": 0,
+    "valid_inputs_accepted": 2,
+    "invalid_inputs_rejected": 12
+  },
+  "guest": {
+    "run_id": "mx-20261220-1",
+    "release": "Alpine 3.25.1",
+    "architecture": "x86_64",
+    "hostname": "mncs-mx-20261220-1-8f61b0ec8dd5f1c1",
+    "serial_pinned_host_key_fingerprint": "SHA256:CK0hFP37vBozh90Oma2GDCauNL05NgWZFO7dt2C6MnM"
+  },
+  "shutdown": {
+    "runtime_status": "stopped",
+    "qemu_active": false,
+    "guest_readiness": "ready",
+    "worker_helper_guest_verified": true,
+    "clone_sha256_after_shutdown": "ad25729d44de95f4c949b7e2ae9a5a8d195ba4b6deb6e6a8694fa43abcc32c18",
+    "reference_base_sha256_before_and_after": "658bf1e9b117baf8aee2e359a8c9b6f6f46b2f6846b5be58cd2d5cc00ed8f9e6",
+    "qemu_img_check_clone": "pass",
+    "qemu_img_check_reference_base": "pass",
+    "guest_temporary_files_removed": true,
+    "loopback_ssh_tunnel_closed": true,
+    "temporary_known_hosts_file_removed": true
+  },
+  "execution_scope": {
+    "path": "direct strict SSH through a localhost-only tunnel with the serial-pinned guest host key",
+    "environment_bound_guest_invocation": false,
+    "provider_implementation": "Python",
+    "consumer_execution": "MNCS application through the guest-built native musl Language CLI"
+  }
+}
