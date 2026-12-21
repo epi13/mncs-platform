@@ -1,0 +1,69 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from mncs_platform import machine_identity
+
+
+class NativeMachineIdentityProviderTests(unittest.TestCase):
+    def observe(self, path: Path) -> dict[str, object]:
+        binary = os.environ.get("MNCS_BIN")
+        library = os.environ.get("MNCS_LIBRARY_PATH")
+        self.assertTrue(binary, "Environment did not bind MNCS_BIN")
+        self.assertTrue(library, "Environment did not bind MNCS_LIBRARY_PATH")
+        return machine_identity.observe(path, binary=binary, library=library)
+
+    def test_valid_regular_file_uses_native_application_and_omits_raw_value(self) -> None:
+        raw = "0123456789abcdef0123456789abcdef"
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "machine-id"
+            path.write_text(raw + "\n", encoding="ascii")
+            record = self.observe(path)
+
+        fact = record["machine_identity"]
+        self.assertEqual(record["schema_version"], "mncs.platform.machine-identity-value/1")
+        self.assertEqual(record["provider"], "linux.machine-id+mncs-native/0.1")
+        self.assertEqual(fact, {
+            "status": "observed",
+            "value": hashlib.sha256(raw.encode("ascii")).hexdigest()[:32],
+            "source": "machine-id-sha256-128",
+        })
+        self.assertNotIn(raw.encode("ascii"), json.dumps(record).encode("ascii"))
+
+    def test_uninitialized_malformed_and_oversized_values_fail_closed(self) -> None:
+        cases = (
+            (b"0" * 32, "unknown"),
+            (b"z" * 32, "unavailable"),
+            (b"0" * 32 + b"\n\n", "unavailable"),
+            (b"1" * 65, "unavailable"),
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "machine-id"
+            for payload, expected in cases:
+                with self.subTest(expected=expected, size=len(payload)):
+                    path.write_bytes(payload)
+                    self.assertEqual(self.observe(path)["machine_identity"]["status"], expected)
+
+    def test_symlink_directory_and_missing_file_do_not_become_observed(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            valid = root / "valid"
+            valid.write_bytes(b"0123456789abcdef0123456789abcdef")
+            link = root / "link"
+            link.symlink_to(valid)
+            self.assertEqual(self.observe(link)["machine_identity"]["status"], "unavailable")
+            self.assertEqual(self.observe(root)["machine_identity"]["status"], "unavailable")
+            self.assertEqual(self.observe(root / "missing")["machine_identity"]["status"], "unknown")
+
+
+if __name__ == "__main__":
+    unittest.main()

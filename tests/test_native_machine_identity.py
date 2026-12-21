@@ -9,10 +9,18 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PROJECTS = ROOT.parent.parent.parent
 APPLICATION = ROOT / "apps" / "platform-machine-identity.json"
-MNCS = Path(os.environ.get("MNCS_BIN", PROJECTS / "mncs-language" / "target" / "release" / "mncs"))
-LIBRARY = Path(os.environ.get("MNCS_LIBRARY_PATH", PROJECTS / "mncs-stdlib" / "library"))
+
+
+def required_path(name: str) -> Path:
+    value = os.environ.get(name)
+    if not value:
+        raise RuntimeError(f"Environment did not bind {name}")
+    return Path(value)
+
+
+MNCS = required_path("MNCS_BIN")
+LIBRARY = required_path("MNCS_LIBRARY_PATH")
 
 
 class NativeMachineIdentityTests(unittest.TestCase):

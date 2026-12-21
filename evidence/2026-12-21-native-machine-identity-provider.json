@@ -1,0 +1,90 @@
+{
+  "schema_version": "mncs.platform.native-machine-identity-provider-evidence/1",
+  "identity": "ev_platform_native_machine_identity_provider_20261221",
+  "recorded_at_utc": "2026-12-21T00:28:10Z",
+  "campaign_id": "cmp_mncs_platform_machine_identity_value_20261221",
+  "session_id": "ses_186476633afcab72",
+  "work_intent_id": "int_419999fd96663e8c",
+  "scope": {
+    "repository": "mncs-platform",
+    "branch": "campaign/alpine-native-machine-identity-20261220",
+    "base_commit": "04dd223c66801f5c44f23412a7d5d374bfa3cf09"
+  },
+  "contract": {
+    "identity": "mncs-platform:machine-identity-value",
+    "version": "1",
+    "stability": "experimental",
+    "effect": "read",
+    "output_limit_bytes": 512
+  },
+  "implementation": {
+    "provider": "src/mncs_platform/machine_identity.py",
+    "provider_sha256": "8b32bb051cf8fa8337bf54126716b77bcdf13d5923a494a60708b3c3bfb19fcb",
+    "application": "programs/platform-machine-identity.mncs",
+    "application_sha256": "07e6fd34b96d26dbe45cc87c3c3afa0aa2e6d9a9eab3cc7ef9891c0855c6cd9f",
+    "descriptor": "apps/platform-machine-identity.json",
+    "descriptor_sha256": "bded8ae3cda14e6460e77ea213829084da20cec11b9dd61d65e999c7f75d2d00",
+    "project_manifest_sha256": "7006c727828dee10eb8ba248351d64cba32705e3c83efa36b898b42106bafd25",
+    "project_environment_sha256": "21592e209622ace195e10f17f1365ff5dc7d6bdb5aafb403063253a379ffec02",
+    "live_test_script": "tests/check_machine_identity_live.py",
+    "live_test_script_sha256": "47bd15772cfd92808abe8765aa0626fc3db4e421fcdef47d837abf41e4db5fbc",
+    "registration_test_sha256": "69b243dbe81db81a3458f7b677f4344450e6a41a4f0eadae3f6044c13c08ebfd",
+    "native_application_test_sha256": "e2818267563bdc38a7e2d9bb3c0dbed8079a21961ef7296c4982d8261ba87839"
+  },
+  "toolchains": {
+    "language": {
+      "repository": "mncs-language",
+      "revision": "6fc0a13cd427c33e361474095c7b3a2817c06948",
+      "binary_sha256": "1ff6bd8ffe7c18091d1fba44b3be5257daafbb7230ace348fab32b2aaaed987d",
+      "environment_role": "read-only"
+    },
+    "stdlib": {
+      "repository": "mncs-stdlib",
+      "revision": "7f1d3bae9ab676c45b73811cdb2e5827658c69ff",
+      "environment_role": "read-only",
+      "selected_checkout_clean": false,
+      "note": "The selected main checkout has unrelated untracked cache/worktree entries; tracked library content is at the recorded revision and was not modified by this task."
+    }
+  },
+  "verification": {
+    "full_platform_suite": {
+      "result": "pass",
+      "tests": 39,
+      "duration_seconds": 29.939
+    },
+    "environment_provider_conformance": {
+      "result": "pass",
+      "session_id": "ses_186476633afcab72",
+      "provider_request_id": "req_0a2ea53b679aa9b0727d62c85bfe76a52c19c0e1c00c0e5c",
+      "tests": 3,
+      "status": "ok"
+    },
+    "environment_live_provider": {
+      "result": "pass",
+      "session_id": "ses_186476633afcab72",
+      "provider_request_id": "req_36fc2d0e5995830a8ba827c179f2c664c3deabc517f8bf6e",
+      "status": "observed",
+      "output_redacted_by_test_wrapper": true
+    },
+    "initial_live_call": {
+      "provider_request_id": "req_f3d17d0537a0f706cd399e0391e1f60d2aa0c31f5bf88bb2",
+      "status": "observed",
+      "fingerprint_returned_in_environment_result": true,
+      "fingerprint_in_this_receipt": false,
+      "raw_machine_id_returned": false
+    },
+    "environment_native_application_conformance": {
+      "result": "pass",
+      "session_id": "ses_186476633afcab72",
+      "provider_request_id": "req_7c7e5409680a297d18af16d4ffec55aecc97453cae2e2b88",
+      "tests": 4,
+      "status": "ok"
+    }
+  },
+  "limits": [
+    "This is a Linux adapter using Python for O_NOFOLLOW, regular-file checks and bounded reads; validation and SHA-256 fingerprint computation run in an MNCS application.",
+    "The application-backed capability is not an attestation, uniqueness guarantee, freshness signal, native object-code service, or complete machine-observation provider.",
+    "The Environment live run was on the Fedora Control host. The exact provider adapter has not yet been executed inside the Alpine guest.",
+    "The initial Environment live invocation returned the correlatable 128-bit fingerprint in its invocation result. The subsequent live test retained only the observed status in its test output."
+  ]
+}

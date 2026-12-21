@@ -8,18 +8,22 @@
 
 ## Status
 
-**Experimental Linux providers and one native identity application.** This
-repository defines `machine-observation/1` and `clock-observation/1`, each with
-a bounded, read-only Linux provider and conformance tests. Environment binds
-declared Python invocations and can run live provider checks; current
-availability means the invocation substrate is present, not that provider
-readiness or integrity is verified.
+**Experimental Linux providers, including one MNCS-application-backed
+identity capability.** This repository defines `machine-observation/1`,
+`clock-observation/1`, and `machine-identity-value/1` with bounded read-only
+Linux providers and conformance tests. The identity adapter opens
+`/etc/machine-id` without following its final symlink, checks for a regular
+file, then delegates validation and hashing to an MNCS application through the
+selected Language CLI and Stdlib. Environment can bind the provider and its
+toolchains; current availability means the invocation substrate is present,
+not that provider readiness or integrity is verified.
 
 An MNCS application now validates and fingerprints a machine-ID value from a
 single bounded stdin view. Its conformance test covers canonicalization,
 hashing, uninitialized identity, malformed data and the runtime input bound.
-The application does not open Linux paths itself and is not yet a
-machine-observation provider. See the [machine identity note](docs/machine-identity.md).
+The application does not open Linux paths itself and does not replace the
+complete machine-observation provider. See the
+[machine identity note](docs/machine-identity.md).
 
 MNCS-Alpine has MNCS-authored consumers for both observations. The clock provider
 from `mncs-platform` commit `8f4db82879d911f75fed04e248090579cb063c0f` ran under

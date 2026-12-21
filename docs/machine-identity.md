@@ -22,15 +22,28 @@ with bounded stdin fixtures. It checks a known SHA-256 result, case
 normalization, optional newline handling, all-zero identity, malformed lengths
 and characters, and launcher rejection of input beyond 1,024 bytes.
 
+## Linux provider composition
+
+`src/mncs_platform/machine_identity.py` provides the experimental
+`machine-identity-value/1` capability. It opens `/etc/machine-id` with
+`O_NOFOLLOW`, checks that the opened descriptor is a regular file, and reads at
+most 65 bytes. Missing identity is `unknown`; unsafe or unreadable paths are
+`unavailable`. The adapter passes file bytes to the native application through
+the selected Language CLI and Stdlib, then emits a bounded provider record. It
+never emits the raw file contents.
+
+Environment declares the provider's fixed invocation and toolchains in
+`.mncs/project.json`. `linux-native-machine-identity-provider-conformance`
+covers a known digest, uninitialized and malformed input, oversized input,
+symlink refusal, non-regular files, and missing files. The live check exercises
+the selected host's actual `/etc/machine-id` path.
+
 ## Boundary and limits
 
-This is native Platform-owned value processing, not a Linux provider: the
-application has no path semantics and cannot inspect file type or resolve a
-path. A caller or provider must select the file and provide its bytes. A Linux
-adapter that opens `/etc/machine-id` must preserve the Python provider's
-regular-file and `O_NOFOLLOW` checks before passing bytes to the application.
-The application does not replace the Python machine-observation provider or
-claim a secure direct file read.
+The value processing is native MNCS application code, while file access still
+runs in a Python Linux adapter. The application has no path semantics and
+cannot inspect file type or resolve a path. The provider does not replace the
+complete machine-observation provider or claim attestation.
 
 The native application was first written against `host_read`. The existing
 Alpine guest CLI predates that launcher option, so the application boundary is
@@ -55,3 +68,6 @@ The native application requires the standard modules `mncs.std.application.v1`,
 The dated result, toolchain and library revisions, exact output digest, and
 known limits are recorded in
 [`evidence/2026-12-20-native-machine-identity-app.json`](../evidence/2026-12-20-native-machine-identity-app.json).
+The application-backed Linux provider, its Environment binding, bounded live
+test, and safety limits are recorded in
+[`evidence/2026-12-21-native-machine-identity-provider.json`](../evidence/2026-12-21-native-machine-identity-provider.json).

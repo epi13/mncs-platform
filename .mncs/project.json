@@ -1,11 +1,11 @@
 {
   "schema_version": "mncs-family.repository-manifest/v0alpha1",
   "repository": "mncs-platform",
-  "revision": 6,
+  "revision": 7,
   "manifest_location": "in-repository",
   "projection_inventory": ".mncs/projections.json",
   "authority": {
-    "note": "MNCS Platform owns platform-neutral capability contracts and provider boundaries. It includes experimental, read-only Linux machine and clock observation providers, plus an MNCS machine-ID normalization and fingerprint application over a bounded typed stdin view. The application is not yet a Linux provider; no production provider, stable API, attested identity or cross-OS portability guarantee is established."
+    "note": "MNCS Platform owns platform-neutral capability contracts and provider boundaries. It includes experimental, read-only Linux machine and clock observation providers, and a Linux machine-identity value provider that delegates validation and hashing to an MNCS application. No production provider, stable API, attested identity or cross-OS portability guarantee is established."
   },
   "organization": {
     "layout": "mncs.repository-layout/1",
@@ -26,13 +26,13 @@
         "path": "src/",
         "class": "authored",
         "authority": "mncs-platform",
-        "note": "Experimental bounded Linux machine and clock observation providers; host-specific reads stay in these providers."
+        "note": "Experimental bounded Linux machine and clock observation providers plus an application-backed machine-identity provider; host-specific reads stay in these providers."
       },
       {
         "path": "programs/",
         "class": "authored",
         "authority": "mncs-platform",
-        "note": "MNCS-native bounded machine identity value processing; host path access remains outside the application."
+        "note": "MNCS-native bounded machine identity validation and fingerprint computation over typed stdin."
       },
       {
         "path": "apps/",
@@ -75,12 +75,47 @@
   "contracts": {
     "provides": [
       {
+        "contract": "machine-identity-value",
+        "version": "1",
+        "kind": "bounded-read-only-linux-machine-identity-value",
+        "stability": "experimental",
+        "effects": [
+          "read"
+        ],
+        "fingerprint_sources": [
+          "src/mncs_platform/machine_identity.py",
+          "apps/platform-machine-identity.json",
+          "programs/platform-machine-identity.mncs"
+        ],
+        "output_limit_bytes": 512,
+        "invocation": {
+          "kind": "python",
+          "path": "src/mncs_platform/machine_identity.py",
+          "timeout_seconds": 20,
+          "toolchains": {
+            "MNCS_BIN": {
+              "repository": "mncs-language",
+              "path": "target/release/mncs"
+            },
+            "MNCS_LIBRARY_PATH": {
+              "repository": "mncs-stdlib",
+              "path": "library"
+            }
+          }
+        },
+        "notes": "Linux path access uses O_NOFOLLOW and regular-file checks; bounded value validation and SHA-256 fingerprinting run in an MNCS application. Not attested, unique, or cross-OS portable."
+      },
+      {
         "contract": "machine-observation",
         "version": "1",
         "kind": "bounded-read-only-machine-observation",
         "stability": "experimental",
-        "effects": ["read"],
-        "fingerprint_sources": ["src/mncs_platform/linux_observe.py"],
+        "effects": [
+          "read"
+        ],
+        "fingerprint_sources": [
+          "src/mncs_platform/linux_observe.py"
+        ],
         "invocation": {
           "kind": "python",
           "path": "src/mncs_platform/linux_observe.py",
@@ -93,8 +128,12 @@
         "version": "1",
         "kind": "bounded-read-only-wall-and-monotonic-clock-observation",
         "stability": "experimental",
-        "effects": ["read"],
-        "fingerprint_sources": ["src/mncs_platform/clock_observe.py"],
+        "effects": [
+          "read"
+        ],
+        "fingerprint_sources": [
+          "src/mncs_platform/clock_observe.py"
+        ],
         "invocation": {
           "kind": "python",
           "path": "src/mncs_platform/clock_observe.py",
@@ -157,7 +196,9 @@
       },
       {
         "test": "linux-machine-observation-live",
-        "covers": ["machine-observation"],
+        "covers": [
+          "machine-observation"
+        ],
         "obligation": "self",
         "command": {
           "argv": [
@@ -169,7 +210,9 @@
       },
       {
         "test": "linux-machine-observation-conformance",
-        "covers": ["machine-observation"],
+        "covers": [
+          "machine-observation"
+        ],
         "obligation": "self",
         "command": {
           "argv": [
@@ -187,7 +230,9 @@
       },
       {
         "test": "linux-clock-observation-live",
-        "covers": ["clock-observation"],
+        "covers": [
+          "clock-observation"
+        ],
         "obligation": "self",
         "command": {
           "argv": [
@@ -199,7 +244,9 @@
       },
       {
         "test": "linux-clock-observation-conformance",
-        "covers": ["clock-observation"],
+        "covers": [
+          "clock-observation"
+        ],
         "obligation": "self",
         "command": {
           "argv": [
@@ -217,7 +264,11 @@
       },
       {
         "test": "native-machine-identity-conformance",
-        "covers": ["machine-identity-native-value", "mncs-platform:machine-identity-native"],
+        "covers": [
+          "machine-identity-native-value",
+          "machine-identity-value",
+          "mncs-platform:machine-identity-native"
+        ],
         "obligation": "self",
         "command": {
           "argv": [
@@ -231,11 +282,70 @@
             "test_native_machine_identity.py"
           ],
           "timeout_seconds": 120,
-          "toolchain": {
-            "repository": "mncs-language",
-            "path": "target/release/mncs"
-          },
-          "toolchain_env": "MNCS_BIN"
+          "toolchains": {
+            "MNCS_BIN": {
+              "repository": "mncs-language",
+              "path": "target/release/mncs"
+            },
+            "MNCS_LIBRARY_PATH": {
+              "repository": "mncs-stdlib",
+              "path": "library"
+            }
+          }
+        }
+      },
+      {
+        "test": "linux-native-machine-identity-provider-conformance",
+        "covers": [
+          "machine-identity-value"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "python3",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "tests",
+            "-p",
+            "test_machine_identity_provider.py"
+          ],
+          "timeout_seconds": 120,
+          "toolchains": {
+            "MNCS_BIN": {
+              "repository": "mncs-language",
+              "path": "target/release/mncs"
+            },
+            "MNCS_LIBRARY_PATH": {
+              "repository": "mncs-stdlib",
+              "path": "library"
+            }
+          }
+        }
+      },
+      {
+        "test": "linux-native-machine-identity-live",
+        "covers": [
+          "machine-identity-value"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "python3",
+            "tests/check_machine_identity_live.py"
+          ],
+          "timeout_seconds": 20,
+          "toolchains": {
+            "MNCS_BIN": {
+              "repository": "mncs-language",
+              "path": "target/release/mncs"
+            },
+            "MNCS_LIBRARY_PATH": {
+              "repository": "mncs-stdlib",
+              "path": "library"
+            }
+          }
         }
       }
     ]

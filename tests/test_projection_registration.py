@@ -30,14 +30,57 @@ class ProjectionRegistrationTests(unittest.TestCase):
 
         self.assertEqual(conformance.get("covers"), [
             "machine-identity-native-value",
+            "machine-identity-value",
             "mncs-platform:machine-identity-native",
         ])
-        self.assertEqual(conformance["command"].get("toolchain_env"), "MNCS_BIN")
+        self.assertEqual(conformance["command"].get("toolchains"), {
+            "MNCS_BIN": {
+                "repository": "mncs-language",
+                "path": "target/release/mncs",
+            },
+            "MNCS_LIBRARY_PATH": {
+                "repository": "mncs-stdlib",
+                "path": "library",
+            },
+        })
         self.assertEqual(descriptor.get("application_identity"), "mncs.platform.machine_identity")
         self.assertEqual(descriptor.get("module"), "mncs.platform.machine_identity")
         self.assertEqual(descriptor.get("required_capabilities"), [])
         source = ROOT / descriptor["source"].replace("../", "")
         self.assertTrue(source.is_file(), f"native machine identity source is missing: {source}")
+
+    def test_native_machine_identity_provider_is_a_bounded_composition(self) -> None:
+        manifest = load_json(".mncs/project.json")
+        provider = next(
+            item for item in manifest["contracts"]["provides"]
+            if item.get("contract") == "machine-identity-value"
+        )
+        self.assertEqual(provider.get("version"), "1")
+        self.assertEqual(provider.get("effects"), ["read"])
+        self.assertEqual(provider.get("output_limit_bytes"), 512)
+        self.assertEqual(provider.get("invocation"), {
+            "kind": "python",
+            "path": "src/mncs_platform/machine_identity.py",
+            "timeout_seconds": 20,
+            "toolchains": {
+                "MNCS_BIN": {
+                    "repository": "mncs-language",
+                    "path": "target/release/mncs",
+                },
+                "MNCS_LIBRARY_PATH": {
+                    "repository": "mncs-stdlib",
+                    "path": "library",
+                },
+            },
+        })
+        live = next(
+            item for item in manifest["contracts"]["tests"]
+            if item.get("test") == "linux-native-machine-identity-live"
+        )
+        self.assertEqual(live.get("covers"), ["machine-identity-value"])
+        self.assertEqual(live["command"]["argv"], [
+            "python3", "tests/check_machine_identity_live.py",
+        ])
 
     def test_machine_observation_provider_has_a_bounded_read_only_invocation(self) -> None:
         manifest = load_json(".mncs/project.json")
@@ -149,15 +192,17 @@ class ProjectionRegistrationTests(unittest.TestCase):
             if item.get("test") == "platform-project-view-registration"
         )["covers"])
 
-    def test_language_runtime_is_selected_as_protected_read_only_toolchain(self) -> None:
+    def test_language_and_stdlib_inputs_are_protected_read_only(self) -> None:
         manifest = load_json(".mncs/project.json")
         environment = load_json(".mncs/project-environment.json")
         intent = environment["intent"]
         self.assertEqual(environment["workspace_scope"]["repositories"], [
-            "mncs-platform", "mncs-language",
+            "mncs-platform", "mncs-language", "mncs-stdlib",
         ])
         self.assertEqual(intent["repositories"], ["mncs-platform"])
-        self.assertEqual(intent["protected_repositories"], ["mncs-language"])
+        self.assertEqual(intent["protected_repositories"], [
+            "mncs-language", "mncs-stdlib",
+        ])
 
         tests = manifest["contracts"]["tests"]
         contract = next(

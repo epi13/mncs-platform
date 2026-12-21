@@ -3,16 +3,17 @@
   "working_checkout": "current",
   "workspace_scope": {
     "kind": "workspace",
-    "repositories": ["mncs-platform", "mncs-language"]
+    "repositories": ["mncs-platform", "mncs-language", "mncs-stdlib"]
   },
   "intent": {
     "goal": "Maintain the platform abstraction and capability-contract foundation, including its read-only documentation renderer dependency, without overstating implementation readiness.",
     "repositories": ["mncs-platform"],
-    "protected_repositories": ["mncs-language"],
+    "protected_repositories": ["mncs-language", "mncs-stdlib"],
     "constraints": [
       "Keep this repository classified as experimental until executable providers and conformance evidence exist.",
       "Keep language semantics, compiler correctness, coordination policy, and project context with their owning repositories.",
       "Use mncs-language only as a read-only projection toolchain input; keep it outside this intent's writable repository scope.",
+      "Use mncs-stdlib only as a read-only native application library input; keep it outside this intent's writable repository scope.",
       "Preserve authored architecture rationale and document unsupported capabilities as UNKNOWN."
     ]
   }
