@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,6 +64,53 @@ class NativeMachineIdentityProviderTests(unittest.TestCase):
             self.assertEqual(self.observe(link)["machine_identity"]["status"], "unavailable")
             self.assertEqual(self.observe(root)["machine_identity"]["status"], "unavailable")
             self.assertEqual(self.observe(root / "missing")["machine_identity"]["status"], "unknown")
+
+    def run_fake_application(
+        self,
+        body: str,
+        *,
+        timeout_seconds: float = 1.0,
+    ) -> dict[str, object]:
+        with tempfile.TemporaryDirectory() as temporary:
+            binary = Path(temporary) / "fake-mncs"
+            binary.write_text(
+                f"#!{sys.executable}\n" + textwrap.dedent(body), encoding="utf-8"
+            )
+            binary.chmod(0o755)
+            return machine_identity._application_result(
+                b"0123456789abcdef0123456789abcdef\n",
+                binary=str(binary),
+                library=temporary,
+                timeout_seconds=timeout_seconds,
+            )
+
+    def test_application_output_is_captured_with_the_declared_bound(self) -> None:
+        self.assertEqual(
+            self.run_fake_application(
+                "import sys\nsys.stdout.write('{\"status\":\"observed\",\"value\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}')\n"
+            ),
+            {
+                "status": "observed",
+                "value": "a" * 32,
+                "source": "machine-id-sha256-128",
+            },
+        )
+
+    def test_application_output_overflow_and_diagnostics_fail_closed(self) -> None:
+        oversized_stdout = self.run_fake_application(
+            "import sys\nsys.stdout.buffer.write(b'x' * 1048576)\n"
+        )
+        oversized_stderr = self.run_fake_application(
+            "import sys\nsys.stderr.buffer.write(b'x' * 1048576)\n"
+        )
+        self.assertEqual(oversized_stdout["status"], "unavailable")
+        self.assertEqual(oversized_stderr["status"], "unavailable")
+
+    def test_application_timeout_fails_closed(self) -> None:
+        result = self.run_fake_application(
+            "import time\ntime.sleep(1)\n", timeout_seconds=0.05
+        )
+        self.assertEqual(result["status"], "unavailable")
 
 
 if __name__ == "__main__":

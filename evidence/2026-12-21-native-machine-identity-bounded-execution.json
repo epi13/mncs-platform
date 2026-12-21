@@ -1,0 +1,68 @@
+{
+  "schema_version": "mncs.platform.native-machine-identity-bounded-execution-evidence/1",
+  "identity": "ev_platform_machine_identity_bounded_execution_20261221",
+  "recorded_at_utc": "2026-12-21T02:16:34Z",
+  "campaign_id": "cmp_mncs_alpine_projection_reconcile_20261220",
+  "session_id": "ses_ca03f37b801fdf8b",
+  "work_intent_id": "int_fcec9cee218d381c",
+  "scope": {
+    "repository": "mncs-platform",
+    "branch": "campaign/alpine-native-machine-identity-20261220",
+    "base_commit": "bbb44be048ac4b6aa483ecff017b9486ad3d7096"
+  },
+  "change": {
+    "provider": "src/mncs_platform/machine_identity.py",
+    "provider_sha256": "cd3cb0ed99cb22a5dfa1ea77d5c16d674fd2ebf5bc79b9dbd9ae9c7bf3b251a9",
+    "test": "tests/test_machine_identity_provider.py",
+    "test_sha256": "9fb36de54426e3c4a14759429cc2f02ebf8b64ae74b8c7b452ea8c23315388fc",
+    "limits": {
+      "application_stdout_bytes": 64,
+      "application_stderr_bytes": 0,
+      "application_timeout_seconds": 15,
+      "mncs_step_budget": 2000000
+    }
+  },
+  "toolchains": {
+    "language": {
+      "repository": "mncs-language",
+      "revision": "6fc0a13cd427c33e361474095c7b3a2817c06948",
+      "binary_sha256": "1ff6bd8ffe7c18091d1fba44b3be5257daafbb7230ace348fab32b2aaaed987d"
+    },
+    "stdlib": {
+      "repository": "mncs-stdlib",
+      "revision": "7f1d3bae9ab676c45b73811cdb2e5827658c69ff",
+      "role": "read-only library input"
+    }
+  },
+  "verification": {
+    "route": "direct local conformance invocation",
+    "command": "python3 -m unittest discover -s tests -p test_machine_identity_provider.py -v",
+    "result": "pass",
+    "tests": 6,
+    "duration_seconds": 9.305,
+    "cases": [
+      "valid MNCS application output at the exact 64-byte limit",
+      "stdout overflow fails closed",
+      "any stderr output fails closed",
+      "application timeout fails closed",
+      "no-follow, regular-file, missing-file and malformed-input behavior",
+      "real MNCS application validates and fingerprints bounded input"
+    ],
+    "checks": {
+      "git_diff_check": "pass",
+      "python_compile": "pass"
+    }
+  },
+  "environment_binding": {
+    "status": "unavailable",
+    "capability": "mncs-platform:machine-identity-value",
+    "reason_code": "repository-checkout-not-selected",
+    "dependency_repository": "mncs-stdlib",
+    "note": "The active Platform Environment session did not select the declared read-only Stdlib dependency, so its provider binding could not run this verification. The local conformance invocation used the recorded Language and Stdlib revisions directly."
+  },
+  "limits": [
+    "This verifies bounded provider execution on the Fedora development host, not a native compiled filesystem provider.",
+    "The provider still uses a Python Linux adapter to open /etc/machine-id; the MNCS application performs value validation and fingerprinting.",
+    "This change does not establish a standalone Platform service or cross-OS portability."
+  ]
+}

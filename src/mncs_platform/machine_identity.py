@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import json
 import os
+import selectors
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +21,7 @@ SCHEMA_VERSION = "mncs.platform.machine-identity-value/1"
 PROVIDER_ID = "linux.machine-id+mncs-native/0.1"
 MAX_MACHINE_ID_BYTES = 64
 MAX_INPUT_BYTES = 1024
+MAX_APPLICATION_OUTPUT_BYTES = 64
 MAX_OUTPUT_BYTES = 512
 APPLICATION = Path(__file__).resolve().parents[2] / "apps" / "platform-machine-identity.json"
 
@@ -65,6 +68,127 @@ def _read_machine_id(path: Path) -> tuple[bytes | None, str | None]:
             os.close(descriptor)
 
 
+def _run_bounded_application(
+    arguments: list[str],
+    data: bytes,
+    *,
+    timeout_seconds: int | float,
+) -> subprocess.CompletedProcess[bytes] | None:
+    """Run one MNCS application with bounded output and a hard deadline.
+
+    `communicate()` buffers both pipes until process exit. This reader drains
+    them incrementally and terminates the invocation as soon as stdout exceeds
+    the application's 64-byte result view or stderr emits anything.
+    """
+
+    deadline = time.monotonic() + max(0.0, timeout_seconds)
+    try:
+        process = subprocess.Popen(
+            arguments,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            close_fds=True,
+        )
+    except OSError:
+        return None
+
+    assert process.stdin is not None
+    assert process.stdout is not None
+    assert process.stderr is not None
+    selector = selectors.DefaultSelector()
+    output = bytearray()
+    input_offset = 0
+    timed_out_or_overflowed = False
+
+    def close_registered(stream: Any) -> None:
+        try:
+            selector.unregister(stream)
+        except (KeyError, ValueError):
+            pass
+        try:
+            stream.close()
+        except OSError:
+            pass
+
+    def terminate_invocation() -> None:
+        if process.poll() is None:
+            try:
+                process.kill()
+            except OSError:
+                pass
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+    try:
+        for stream in (process.stdout, process.stderr):
+            os.set_blocking(stream.fileno(), False)
+            selector.register(stream, selectors.EVENT_READ, "read")
+        os.set_blocking(process.stdin.fileno(), False)
+        if data:
+            selector.register(process.stdin, selectors.EVENT_WRITE, "write")
+        else:
+            close_registered(process.stdin)
+
+        while selector.get_map() or process.poll() is None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out_or_overflowed = True
+                break
+            for key, _ in selector.select(remaining):
+                stream = key.fileobj
+                if key.data == "write":
+                    try:
+                        input_offset += os.write(
+                            stream.fileno(), data[input_offset : input_offset + 1024]
+                        )
+                    except (BrokenPipeError, OSError):
+                        timed_out_or_overflowed = True
+                        break
+                    if input_offset == len(data):
+                        close_registered(stream)
+                    continue
+
+                try:
+                    chunk = os.read(stream.fileno(), 4096)
+                except OSError:
+                    timed_out_or_overflowed = True
+                    break
+                if not chunk:
+                    close_registered(stream)
+                    continue
+                if stream is process.stderr:
+                    # Any diagnostic makes the provider result unavailable.
+                    timed_out_or_overflowed = True
+                    break
+                if len(output) + len(chunk) > MAX_APPLICATION_OUTPUT_BYTES:
+                    timed_out_or_overflowed = True
+                    break
+                output.extend(chunk)
+            if timed_out_or_overflowed:
+                break
+
+        if timed_out_or_overflowed or input_offset != len(data):
+            terminate_invocation()
+            return None
+
+        try:
+            returncode = process.wait(timeout=max(0.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            terminate_invocation()
+            return None
+        return subprocess.CompletedProcess(arguments, returncode, bytes(output), b"")
+    finally:
+        for stream in (process.stdin, process.stdout, process.stderr):
+            close_registered(stream)
+        selector.close()
+        if process.poll() is None:
+            terminate_invocation()
+
+
 def _application_result(
     data: bytes,
     *,
@@ -74,26 +198,27 @@ def _application_result(
 ) -> dict[str, Any]:
     if not data or len(data) > MAX_INPUT_BYTES:
         return _fact("unavailable")
-    try:
-        result = subprocess.run(
-            [
-                binary,
-                "run-app",
-                str(APPLICATION),
-                "--library",
-                library,
-                "--step-budget",
-                "2000000",
-                "--no-cache",
-            ],
-            input=data,
-            capture_output=True,
-            timeout=timeout_seconds,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
+    result = _run_bounded_application(
+        [
+            binary,
+            "run-app",
+            str(APPLICATION),
+            "--library",
+            library,
+            "--step-budget",
+            "2000000",
+            "--no-cache",
+        ],
+        data,
+        timeout_seconds=timeout_seconds,
+    )
+    if result is None:
         return _fact("unavailable")
-    if result.returncode != 0 or result.stderr or len(result.stdout) > 64:
+    if (
+        result.returncode != 0
+        or result.stderr
+        or len(result.stdout) > MAX_APPLICATION_OUTPUT_BYTES
+    ):
         return _fact("unavailable")
     try:
         decoded = json.loads(result.stdout)

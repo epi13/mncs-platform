@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.repository-manifest/v0alpha1",
   "repository": "mncs-platform",
-  "revision": 7,
+  "revision": 8,
   "manifest_location": "in-repository",
   "projection_inventory": ".mncs/projections.json",
   "authority": {
@@ -103,7 +103,7 @@
             }
           }
         },
-        "notes": "Linux path access uses O_NOFOLLOW and regular-file checks; bounded value validation and SHA-256 fingerprinting run in an MNCS application. Not attested, unique, or cross-OS portable."
+        "notes": "Linux path access uses O_NOFOLLOW and regular-file checks; bounded value validation and SHA-256 fingerprinting run in an MNCS application. CLI execution is limited by a 15-second deadline, a 2,000,000-step budget, and 64-byte captured stdout; any stderr or overflow is unavailable. Not attested, unique, or cross-OS portable."
       },
       {
         "contract": "machine-observation",

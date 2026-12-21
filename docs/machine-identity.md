@@ -32,6 +32,12 @@ most 65 bytes. Missing identity is `unknown`; unsafe or unreadable paths are
 the selected Language CLI and Stdlib, then emits a bounded provider record. It
 never emits the raw file contents.
 
+The CLI invocation has a 15-second deadline and a 2,000,000-step budget. The
+adapter drains its pipes incrementally, retains at most the application's
+64-byte result view, and terminates the invocation if stdout exceeds that
+bound or stderr emits any bytes. Timeout, overflow, launch failure, or a
+nonconforming application result becomes `unavailable`.
+
 Environment declares the provider's fixed invocation and toolchains in
 `.mncs/project.json`. `linux-native-machine-identity-provider-conformance`
 covers a known digest, uninitialized and malformed input, oversized input,
@@ -71,3 +77,5 @@ known limits are recorded in
 The application-backed Linux provider, its Environment binding, bounded live
 test, and safety limits are recorded in
 [`evidence/2026-12-21-native-machine-identity-provider.json`](../evidence/2026-12-21-native-machine-identity-provider.json).
+The subprocess output and deadline bounds are verified in
+[`evidence/2026-12-21-native-machine-identity-bounded-execution.json`](../evidence/2026-12-21-native-machine-identity-bounded-execution.json).
