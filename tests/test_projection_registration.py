@@ -210,11 +210,24 @@ class ProjectionRegistrationTests(unittest.TestCase):
             if item.get("test") == "platform-project-view-registration"
         )
         command = contract["command"]
-        self.assertEqual(command.get("toolchain"), {
-            "repository": "mncs-language",
-            "path": "target/release/mncs",
+        self.assertEqual(command.get("toolchains"), {
+            "MNCS_BIN": {
+                "repository": "mncs-language",
+                "path": "target/release/mncs",
+            },
+            "MNCS_LIBRARY_PATH": {
+                "repository": "mncs-stdlib",
+                "path": "library",
+            },
         })
-        self.assertEqual(command.get("toolchain_env"), "MNCS_BIN")
+
+    def test_project_view_registration_has_full_suite_timeout(self) -> None:
+        manifest = load_json(".mncs/project.json")
+        registration = next(
+            item for item in manifest["contracts"]["tests"]
+            if item.get("test") == "platform-project-view-registration"
+        )
+        self.assertEqual(registration["command"].get("timeout_seconds"), 120)
 
     def test_selected_language_runtime_is_executable(self) -> None:
         configured = os.environ.get("MNCS_BIN")

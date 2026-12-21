@@ -1,7 +1,9 @@
-"""Bounded Linux machine identity provider using an MNCS value application.
+"""Bounded Linux machine identity provider using MNCS applications.
 
-Linux path access stays here. Validation and fingerprint computation run in the
-Platform-owned MNCS application over typed, bounded stdin.
+The registered provider safely opens one Linux file in Python, then delegates
+value validation and fingerprinting to MNCS over bounded stdin. A separate
+experimental MNCS filesystem call exercises the same logic behind an explicit
+root-bound filesystem grant.
 """
 
 from __future__ import annotations
@@ -22,8 +24,15 @@ PROVIDER_ID = "linux.machine-id+mncs-native/0.1"
 MAX_MACHINE_ID_BYTES = 64
 MAX_INPUT_BYTES = 1024
 MAX_APPLICATION_OUTPUT_BYTES = 64
+MAX_FILESYSTEM_APPLICATION_OUTPUT_BYTES = 4 * 1024 * 1024
 MAX_OUTPUT_BYTES = 512
 APPLICATION = Path(__file__).resolve().parents[2] / "apps" / "platform-machine-identity.json"
+FILESYSTEM_APPLICATION = (
+    Path(__file__).resolve().parents[2]
+    / "programs"
+    / "platform-machine-identity-filesystem.mncs"
+)
+FILESYSTEM_MODULE = "mncs.platform.machine_identity_filesystem"
 
 
 def _fact(status: str, value: str | None = None) -> dict[str, Any]:
@@ -73,12 +82,13 @@ def _run_bounded_application(
     data: bytes,
     *,
     timeout_seconds: int | float,
+    max_output_bytes: int = MAX_APPLICATION_OUTPUT_BYTES,
 ) -> subprocess.CompletedProcess[bytes] | None:
     """Run one MNCS application with bounded output and a hard deadline.
 
     `communicate()` buffers both pipes until process exit. This reader drains
     them incrementally and terminates the invocation as soon as stdout exceeds
-    the application's 64-byte result view or stderr emits anything.
+    its declared result bound or stderr emits anything.
     """
 
     deadline = time.monotonic() + max(0.0, timeout_seconds)
@@ -164,7 +174,7 @@ def _run_bounded_application(
                     # Any diagnostic makes the provider result unavailable.
                     timed_out_or_overflowed = True
                     break
-                if len(output) + len(chunk) > MAX_APPLICATION_OUTPUT_BYTES:
+                if len(output) + len(chunk) > max_output_bytes:
                     timed_out_or_overflowed = True
                     break
                 output.extend(chunk)
@@ -224,6 +234,92 @@ def _application_result(
         decoded = json.loads(result.stdout)
     except (UnicodeDecodeError, json.JSONDecodeError):
         return _fact("unavailable")
+    if not isinstance(decoded, dict) or set(decoded) != {"status", "value"}:
+        return _fact("unavailable")
+    status, value = decoded.get("status"), decoded.get("value")
+    if status == "observed" and isinstance(value, str) and len(value) == 32:
+        if all(character in "0123456789abcdef" for character in value):
+            return _fact("observed", value)
+    if status == "unknown" and value is None:
+        return _fact("unknown")
+    if status == "unavailable" and value is None:
+        return _fact("unavailable")
+    return _fact("unavailable")
+
+
+def _filesystem_application_result(
+    root: Path,
+    *,
+    binary: str,
+    library: str,
+    timeout_seconds: int = 15,
+) -> dict[str, Any]:
+    """Run the filesystem-backed MNCS experiment under one explicit root.
+
+    `mncs call` emits its effect provenance with the returned value. The report
+    is held in memory only, capped at four MiB, and reduced to the application
+    result before returning. Raw file contents are never returned by the MNCS
+    application; its filesystem read provenance can contain a content digest,
+    so the complete report must not be logged or persisted.
+    """
+
+    arguments = [
+        binary,
+        "call",
+        str(FILESYSTEM_APPLICATION),
+        "--module",
+        FILESYSTEM_MODULE,
+        "--function",
+        "observe",
+        "--args-json",
+        "[]",
+        "--library",
+        library,
+        "--library",
+        str(FILESYSTEM_APPLICATION.parent),
+        "--step-budget",
+        "2000000",
+        "--no-cache",
+        "--grant-fs",
+        f"fs_root={root}",
+    ]
+    result = _run_bounded_application(
+        arguments,
+        b"",
+        timeout_seconds=timeout_seconds,
+        max_output_bytes=MAX_FILESYSTEM_APPLICATION_OUTPUT_BYTES,
+    )
+    if result is None or result.returncode != 0 or result.stderr:
+        return _fact("unavailable")
+    try:
+        report = json.loads(result.stdout)
+        if not isinstance(report, dict) or report.get("status") != "returned":
+            return _fact("unavailable")
+        call = report.get("call")
+        if not isinstance(call, dict) or call.get("status") != "returned":
+            return _fact("unavailable")
+        returned = call.get("returned")
+        if (
+            not isinstance(returned, list)
+            or len(returned) != 1
+            or not isinstance(returned[0], dict)
+        ):
+            return _fact("unavailable")
+        sequence = returned[0].get("sequence")
+        values = sequence.get("values") if isinstance(sequence, dict) else None
+        if not isinstance(values, list) or len(values) > MAX_APPLICATION_OUTPUT_BYTES:
+            return _fact("unavailable")
+        output = bytearray()
+        for item in values:
+            encoded_byte = item.get("byte") if isinstance(item, dict) else None
+            value = encoded_byte.get("value") if isinstance(encoded_byte, dict) else None
+            if type(value) is not int or not 0 <= value <= 255:
+                return _fact("unavailable")
+            output.append(value)
+        decoded = json.loads(bytes(output))
+    except (UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError):
+        return _fact("unavailable")
+
     if not isinstance(decoded, dict) or set(decoded) != {"status", "value"}:
         return _fact("unavailable")
     status, value = decoded.get("status"), decoded.get("value")

@@ -1,0 +1,127 @@
+mncs 0.19;
+module mncs.platform.machine_identity_core;
+
+use mncs.std.json_emit.v1 as json;
+use mncs.std.sha256.v1 as sha256;
+
+record HexByte { value: byte, valid: bool }
+record IdentityScan { bytes: [byte; 32], valid: bool, uninitialized: bool }
+record IdentityFact {
+    status: [byte; 11],
+    status_length: u64,
+    value: [byte; 32],
+    observed: bool
+}
+
+fn decode_hex(value: byte) -> (result: HexByte) {
+    if value >= 48 && value <= 57 {
+        return HexByte { value: value, valid: true };
+    }
+    if value >= 97 && value <= 102 {
+        return HexByte { value: value, valid: true };
+    }
+    if value >= 65 && value <= 70 {
+        return HexByte { value: (value as u64 +% 32) as byte, valid: true };
+    }
+    return HexByte { value: value, valid: false };
+}
+
+fn accepted_length(raw: [byte; up_to 1024]) -> (result: bool) {
+    if raw.len == 32 {
+        return true;
+    }
+    if raw.len == 33 {
+        return raw[32] == 10;
+    }
+    return false;
+}
+
+fn hex_glyph(nibble: u64) -> (result: byte) {
+    if nibble < 10 {
+        return (nibble +% 48) as byte;
+    }
+    return (nibble +% 87) as byte;
+}
+
+fn fingerprint_text(digest: [byte; 32]) -> (result: [byte; 32]) {
+    let seed: [byte; 32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    iterate i over seed carrying output: [byte; 32] = seed {
+        let source: byte = digest[i / 2];
+        let source_value: u64 = source as u64;
+        let nibble: u64 = select(i % 2 == 0, source_value / 16, source_value % 16);
+        next output = replace(output, i, hex_glyph(nibble));
+    }
+    return output;
+}
+
+fn unavailable_fact() -> (result: IdentityFact) {
+    let status: [byte; 11] = [117, 110, 97, 118, 97, 105, 108, 97, 98, 108, 101];
+    let empty: [byte; 32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    return IdentityFact { status: status, status_length: 11, value: empty, observed: false };
+}
+
+fn unknown_fact() -> (result: IdentityFact) {
+    let status: [byte; 11] = [117, 110, 107, 110, 111, 119, 110, 0, 0, 0, 0];
+    let empty: [byte; 32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    return IdentityFact { status: status, status_length: 7, value: empty, observed: false };
+}
+
+fn classify(raw: [byte; up_to 1024]) -> (result: IdentityFact) {
+    if !accepted_length(raw) {
+        return unavailable_fact();
+    }
+
+    let empty: [byte; 32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let seed: IdentityScan = IdentityScan { bytes: empty, valid: true, uninitialized: true };
+    iterate i over empty carrying scan: IdentityScan = seed {
+        let decoded: HexByte = decode_hex(raw[i]);
+        next scan = IdentityScan {
+            bytes: replace(scan.bytes, i, decoded.value),
+            valid: scan.valid && decoded.valid,
+            uninitialized: scan.uninitialized && decoded.value == 48
+        };
+    }
+
+    if !scan.valid {
+        return unavailable_fact();
+    }
+    if scan.uninitialized {
+        return unknown_fact();
+    }
+
+    let digest: [byte; 32] = sha256.digest_standard(scan.bytes);
+    let value: [byte; 32] = fingerprint_text(digest);
+    let status: [byte; 11] = [111, 98, 115, 101, 114, 118, 101, 100, 0, 0, 0];
+    return IdentityFact { status: status, status_length: 8, value: value, observed: true };
+}
+
+fn finish_json(w: json.Writer) -> (result: [byte; up_to 64]) {
+    let closed: json.Writer = json.end_object(w);
+    let emitted: json.Emitted = json.finish(closed);
+    if emitted.ok && emitted.closed {
+        return closed.buf[0..emitted.len];
+    }
+    return [];
+}
+
+fn json_value(fact: IdentityFact) -> (result: [byte; up_to 64]) {
+    let w0: json.Writer = json.open();
+    let w1: json.Writer = json.begin_object(w0);
+    let status_key: [byte; 6] = [115, 116, 97, 116, 117, 115];
+    let w2: json.Writer = json.key<6>(w1, status_key, 6);
+    let w3: json.Writer = json.str_value(w2, fact.status, fact.status_length);
+    let value_key: [byte; 5] = [118, 97, 108, 117, 101];
+    let w4: json.Writer = json.key<5>(w3, value_key, 5);
+    if fact.observed {
+        return finish_json(json.str_value(w4, fact.value, 32));
+    }
+    return finish_json(json.null_value(w4));
+}
+
+fn unavailable_json() -> (result: [byte; up_to 64]) {
+    return json_value(unavailable_fact());
+}
+
+fn unknown_json() -> (result: [byte; up_to 64]) {
+    return json_value(unknown_fact());
+}

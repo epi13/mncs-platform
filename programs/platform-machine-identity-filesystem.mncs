@@ -1,0 +1,57 @@
+mncs 0.19;
+module mncs.platform.machine_identity_filesystem;
+
+use mncs.platform.machine_identity_core as identity;
+
+fn is_machine_id(name: [byte; up_to 64]) -> (result: bool) {
+    if name.len != 10 {
+        return false;
+    }
+    return name[0] == 109 && name[1] == 97 && name[2] == 99 &&
+        name[3] == 104 && name[4] == 105 && name[5] == 110 &&
+        name[6] == 101 && name[7] == 45 && name[8] == 105 &&
+        name[9] == 100;
+}
+
+fn find_entry(index: u64, count: u64) -> (result: u64)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+{
+    if index >= count {
+        return 1024;
+    }
+    let name: [byte; up_to 64] = fs_entry_name_at(index);
+    if is_machine_id(name) {
+        return index;
+    }
+    return 1024;
+}
+
+fn observe() -> (result: [byte; up_to 64])
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    let count: u64 = fs_list_count();
+    iterate i up_to 1024 carrying selected: u64 = 1024 {
+        let candidate: u64 = find_entry(i, count);
+        next selected = select(candidate < 1024, candidate, selected);
+    }
+
+    if selected == 1024 {
+        return identity.unknown_json();
+    }
+    if fs_entry_kind_at(selected) != 0 {
+        return identity.unavailable_json();
+    }
+
+    let size: u64 = fs_entry_size_at(selected);
+    if size > 64 {
+        return identity.unavailable_json();
+    }
+    let raw: [byte; up_to 64] = fs_read_bytes_at(selected, 0, 64);
+    if raw.len != size {
+        return identity.unavailable_json();
+    }
+    return identity.json_value(identity.classify(raw));
+}

@@ -1,0 +1,100 @@
+{
+  "schema_version": "mncs.platform.native-machine-identity-filesystem-experiment/1",
+  "receipt_identity": "ev_platform_machine_identity_filesystem_experiment_20261221",
+  "recorded_at_utc": "2026-12-21T03:52:15Z",
+  "campaign_id": "cmp_mncs_alpine_platform_fs_identity_20261221",
+  "environment_session_id": "ses_9f55400a403c366e",
+  "repository": {
+    "name": "mncs-platform",
+    "branch": "campaign/alpine-platform-fs-identity-20261221",
+    "base_head": "fe264ae2276d6f2a608082e4d8514b145df9e631"
+  },
+  "implementation": {
+    "registered_provider": "The existing Python O_NOFOLLOW regular-file adapter remains the registered provider invocation. It passes bounded bytes to a typed-stdin MNCS application.",
+    "shared_core": {
+      "path": "programs/mncs/platform/machine_identity_core.mncs",
+      "sha256": "9eb6d74a07366caa4a7604b6fa0e3deeda5a9438506d65742daca51b24b37c40"
+    },
+    "filesystem_program": {
+      "path": "programs/platform-machine-identity-filesystem.mncs",
+      "sha256": "c74c55726bae64b6d69f7a2746faef305d2640cfb4a7b44f877d5375a2dc49af",
+      "authority": "one explicit fs_root grant",
+      "runtime": "mncs-research-bytecode"
+    },
+    "python_adapter": {
+      "path": "src/mncs_platform/machine_identity.py",
+      "sha256": "210b6ba4a4b95a109f3141d015c2356b86a55a58ecc9bb7ad568275097bbd33c",
+      "filesystem_cli_output_capture_limit_bytes": 4194304,
+      "filesystem_cli_timeout_seconds": 15,
+      "filesystem_cli_step_budget": 2000000,
+      "raw_cli_report_retained": false
+    },
+    "mncs_application": {
+      "path": "programs/platform-machine-identity.mncs",
+      "sha256": "eca0c5f062ca7f206c02646f74de262e8b4532a46d61739c509e50b544d13bfa",
+      "descriptor_path": "apps/platform-machine-identity.json",
+      "descriptor_sha256": "c3b2b32e5c6111a184f4b14c24f63fb6a36e958f687349ca4c64e3526224a2d2"
+    }
+  },
+  "verification": {
+    "fixture_filesystem_experiment": {
+      "result": "pass",
+      "cases": [
+        "valid machine-id",
+        "all-zero machine-id",
+        "malformed machine-id",
+        "oversized machine-id",
+        "missing machine-id",
+        "symlink machine-id",
+        "directory at machine-id path"
+      ],
+      "returned_bytes": 64,
+      "effects_report_bytes": 9016,
+      "effects_report_retained": false,
+      "returned_fact_retained": true
+    },
+    "provider_conformance": {
+      "result": "pass",
+      "passed": 8,
+      "duration_seconds": 34.083,
+      "environment_request_id": "req_b5795566278c9a6a93baae822b2c12921b63dfc0216e30bc",
+      "completion_event_id": "evt_3c0f1ae623323d0f"
+    },
+    "native_application_conformance": {
+      "result": "pass",
+      "passed": 4,
+      "duration_seconds": 21.216,
+      "environment_request_id": "req_71f3708e2c77a05fd0b0e37d91935331ea518765647f13e4",
+      "completion_event_id": "evt_e7db2174db035f74"
+    },
+    "aggregate_platform_suite": {
+      "result": "pass",
+      "passed": 45,
+      "duration_seconds": 41.521,
+      "environment_request_id": "req_14022374a927003e01eebe67d8f54988e45632043b8103b1",
+      "completion_event_id": "evt_38c28d7b5b061bd0"
+    },
+    "live_host_provider": {
+      "result": "pass",
+      "status": "observed",
+      "fingerprint_emitted": false,
+      "environment_request_id": "req_85cdef19c9ec708b9f0967c7dc5a3e3223ba8af8bade4215",
+      "completion_event_id": "evt_4bccf47bdb7c483e"
+    }
+  },
+  "environment": {
+    "language_revision": "6fc0a13cd427c33e361474095c7b3a2817c06948",
+    "stdlib_revision": "7f1d3bae9ab676c45b73811cdb2e5827658c69ff",
+    "project_view": {
+      "path": ".mncs/project-view.json",
+      "result": "pending",
+      "reason": "The session has no bound mncs-automation:automation-reconciliation capability. A fresh Platform entry that declared Automation protected was rejected by Control's project-scope authority gate; the attempted local dependency change was reverted."
+    }
+  },
+  "limits": [
+    "The filesystem program was exercised on bounded fixture roots; its guest /etc tree has not been checked.",
+    "A broad Fedora /etc filesystem grant failed closed while the runtime attempted to snapshot an unreadable /etc/userdb entry.",
+    "The compiled WASM, C11, LLVM IR and Cranelift backends refuse filesystem effects; this experiment uses research bytecode.",
+    "The registered provider still uses the Python Linux file adapter. No native Platform service, cross-OS guarantee, identity uniqueness, or attestation is established."
+  ]
+}

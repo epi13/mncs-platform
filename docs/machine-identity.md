@@ -2,11 +2,11 @@
 
 ## Current behavior
 
-`programs/platform-machine-identity.mncs` is a native MNCS application for
-normalizing and fingerprinting a bounded machine-ID value. It uses the standard
-MNCS SHA-256 and JSON-emission modules and consumes one typed stdin view from
-the `mncs.std.application.v1` context. The Language launcher bounds this view
-to 1,024 bytes; the application accepts only the 32-byte value plus an
+`programs/mncs/platform/machine_identity_core.mncs` owns the MNCS value
+normalization, validation, SHA-256 fingerprint and JSON result. The application
+`programs/platform-machine-identity.mncs` consumes one typed stdin view from
+`mncs.std.application.v1` and calls this shared core. The Language launcher
+bounds the view to 1,024 bytes; the core accepts only the 32-byte value plus an
 optional newline.
 
 The input is exactly 32 ASCII hexadecimal digits, optionally followed by one
@@ -25,7 +25,8 @@ and characters, and launcher rejection of input beyond 1,024 bytes.
 ## Linux provider composition
 
 `src/mncs_platform/machine_identity.py` provides the experimental
-`machine-identity-value/1` capability. It opens `/etc/machine-id` with
+`machine-identity-value/1` capability. Its registered invocation opens
+`/etc/machine-id` with
 `O_NOFOLLOW`, checks that the opened descriptor is a regular file, and reads at
 most 65 bytes. Missing identity is `unknown`; unsafe or unreadable paths are
 `unavailable`. The adapter passes file bytes to the native application through
@@ -46,18 +47,37 @@ the selected host's actual `/etc/machine-id` path.
 
 ## Boundary and limits
 
-The value processing is native MNCS application code, while file access still
-runs in a Python Linux adapter. The application has no path semantics and
-cannot inspect file type or resolve a path. The provider does not replace the
-complete machine-observation provider or claim attestation.
+The registered value provider is native MNCS application code, while file
+access still runs in a Python Linux adapter. The shared core is also called by
+`programs/platform-machine-identity-filesystem.mncs`, which searches one
+explicit `fs_root` grant, rejects non-regular and symlink entries, reads at
+most 64 bytes, and returns the same compact fact. A bounded test adapter invokes
+that program through `mncs call`, holds at most 4 MiB of CLI output in memory,
+and discards the effect report after extracting the fact. It never logs or
+persists the report because filesystem provenance can include a content digest.
+
+The filesystem experiment runs through Language's `mncs-research-bytecode`
+path. Filesystem effects are refused by the compiled WASM, C11, LLVM IR and
+Cranelift backends. The filesystem program is not the default registered
+provider invocation: the Fedora host's broad `/etc` grant currently fails
+closed when the runtime encounters an unreadable entry during its bounded tree
+snapshot. The exact-file Python adapter remains the live path, using
+`O_NOFOLLOW`, a regular-file check, and a 65-byte maximum read. The FS program
+is proven on bounded fixture roots; it has not yet been demonstrated against
+the Alpine guest's `/etc` tree.
+
+The provider does not replace the complete machine-observation provider or
+claim attestation.
 
 The native application was first written against `host_read`. The existing
 Alpine guest CLI predates that launcher option, so the application boundary is
 now typed stdin, which the guest CLI supports. This preserves the native
 validation and hashing logic while leaving OS-specific reads in a provider
-boundary. A complete native machine-observation provider must retain the
-existing consumer's status and output contract and demonstrate equivalent
-file-opening safety.
+boundary. Replacing the registered path adapter requires an FS realization
+that can admit the actual guest root without unbounded tree traversal. A
+complete native machine-observation provider must retain the existing
+consumer's status and output contract and demonstrate equivalent file-opening
+safety.
 
 ## Verification
 
@@ -79,3 +99,5 @@ test, and safety limits are recorded in
 [`evidence/2026-12-21-native-machine-identity-provider.json`](../evidence/2026-12-21-native-machine-identity-provider.json).
 The subprocess output and deadline bounds are verified in
 [`evidence/2026-12-21-native-machine-identity-bounded-execution.json`](../evidence/2026-12-21-native-machine-identity-bounded-execution.json).
+The shared MNCS core and root-granted filesystem experiment are recorded in
+[`evidence/2026-12-21-native-machine-identity-filesystem-experiment.json`](../evidence/2026-12-21-native-machine-identity-filesystem-experiment.json).

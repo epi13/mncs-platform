@@ -23,6 +23,15 @@ class NativeMachineIdentityProviderTests(unittest.TestCase):
         self.assertTrue(library, "Environment did not bind MNCS_LIBRARY_PATH")
         return machine_identity.observe(path, binary=binary, library=library)
 
+    def observe_filesystem(self, root: Path) -> dict[str, object]:
+        binary = os.environ.get("MNCS_BIN")
+        library = os.environ.get("MNCS_LIBRARY_PATH")
+        self.assertTrue(binary, "Environment did not bind MNCS_BIN")
+        self.assertTrue(library, "Environment did not bind MNCS_LIBRARY_PATH")
+        return machine_identity._filesystem_application_result(
+            root, binary=binary, library=library
+        )
+
     def test_valid_regular_file_uses_native_application_and_omits_raw_value(self) -> None:
         raw = "0123456789abcdef0123456789abcdef"
         with tempfile.TemporaryDirectory() as temporary:
@@ -65,6 +74,41 @@ class NativeMachineIdentityProviderTests(unittest.TestCase):
             self.assertEqual(self.observe(root)["machine_identity"]["status"], "unavailable")
             self.assertEqual(self.observe(root / "missing")["machine_identity"]["status"], "unknown")
 
+    def test_filesystem_application_uses_one_bounded_root_grant(self) -> None:
+        raw = "0123456789abcdef0123456789abcdef"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "machine-id"
+            path.write_text(raw + "\n", encoding="ascii")
+            record = self.observe_filesystem(root)
+            self.assertEqual(record, {
+                "status": "observed",
+                "value": hashlib.sha256(raw.encode("ascii")).hexdigest()[:32],
+                "source": "machine-id-sha256-128",
+            })
+            self.assertNotIn(raw.encode("ascii"), json.dumps(record).encode("ascii"))
+
+            path.write_bytes(b"0" * 32)
+            self.assertEqual(self.observe_filesystem(root)["status"], "unknown")
+            path.write_bytes(b"z" * 32)
+            self.assertEqual(self.observe_filesystem(root)["status"], "unavailable")
+            path.write_bytes(b"1" * 65)
+            self.assertEqual(self.observe_filesystem(root)["status"], "unavailable")
+
+            path.unlink()
+            self.assertEqual(self.observe_filesystem(root)["status"], "unknown")
+            outside = root.parent / f"{root.name}-outside"
+            outside.write_text(raw, encoding="ascii")
+            try:
+                path.symlink_to(outside)
+                self.assertEqual(self.observe_filesystem(root)["status"], "unavailable")
+            finally:
+                path.unlink(missing_ok=True)
+                outside.unlink(missing_ok=True)
+
+            path.mkdir()
+            self.assertEqual(self.observe_filesystem(root)["status"], "unavailable")
+
     def run_fake_application(
         self,
         body: str,
@@ -105,6 +149,22 @@ class NativeMachineIdentityProviderTests(unittest.TestCase):
         )
         self.assertEqual(oversized_stdout["status"], "unavailable")
         self.assertEqual(oversized_stderr["status"], "unavailable")
+
+    def test_large_filesystem_call_report_is_stopped_at_its_bound(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            binary = Path(temporary) / "fake-mncs"
+            binary.write_text(
+                f"#!{sys.executable}\nimport sys\nsys.stdout.buffer.write(b'x' * 1048576)\n",
+                encoding="utf-8",
+            )
+            binary.chmod(0o755)
+            result = machine_identity._run_bounded_application(
+                [str(binary)],
+                b"",
+                timeout_seconds=1,
+                max_output_bytes=1024,
+            )
+        self.assertIsNone(result)
 
     def test_application_timeout_fails_closed(self) -> None:
         result = self.run_fake_application(
