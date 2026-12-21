@@ -3,7 +3,7 @@
 This is the first experimental Platform contract and Linux provider. It answers
 one narrow need from MNCS-Alpine: obtain a bounded, structured snapshot of the
 host operating system, architecture, runtime libc, schedulable processors,
-memory and enforced cgroup-v2 limits. The Linux-specific reads stay inside
+memory and enforced cgroup-v1/v2 limits. The Linux-specific reads stay inside
 the provider. The emitted schema contains platform-neutral facts and stable
 source identifiers rather than Linux paths.
 
@@ -16,8 +16,10 @@ JSON record to stdout and no diagnostics to stdout. The record is capped at
 truncating if that bound would be exceeded.
 
 The provider reads a fixed allowlist: `/etc/os-release`, `/proc/meminfo`,
-`/proc/self/cgroup`, `/sys/fs/cgroup/{cpu.max,memory.max,memory.current}`, the
-runtime's libc report, and the process CPU affinity. Each file read has a
+`/proc/self/cgroup`, `/proc/self/mountinfo` for cgroup-v1 mount mapping,
+`/sys/fs/cgroup/{cpu.max,memory.max,memory.current}` for v2, and the v1 CPU
+quota and memory limit/current files for the mapped controller mounts. It also
+reads the runtime's libc report and process CPU affinity. Each file read has a
 strict byte cap. The provider does not run a shell or subprocess, access the
 network, write files, enumerate devices, or collect CPU model strings, serial
 numbers, keys, or credential files.
@@ -58,9 +60,10 @@ separate pending steps. See
 - `schedulable_logical_count` is the process affinity set size; its status is
   `processors.status`. The record omits a duplicate per-count status to stay
   inside the MNCS application's 1024-byte input bound.
-  `quota_millicores` reports cgroup-v2 CPU quota when
-  present, with `quota_status` set to `observed`, `unlimited`, `unsupported`,
-  or `unavailable`. It does not promise CPU time against host contention.
+  `quota_millicores` reports cgroup-v2 quota when present, or cgroup-v1 quota
+  when the v2 CPU controller file is absent. `quota_status` is `observed`,
+  `unlimited`, `unsupported`, or `unavailable`. It does not promise CPU time
+  against host contention.
 - `total_bytes` and `available_bytes` are observations from Linux memory
   information and each has a companion status. Cgroup limit and current values
   are separate facts with their own statuses; they are not allocations and do
@@ -84,11 +87,16 @@ reported resources.
 - Input reads are limited to 64 KiB each (cgroup files to 4 KiB); output is
   limited to 1024 bytes. Reads that exceed a limit fail with a bounded reason
   code. No values are silently truncated.
-- Only unified cgroup v2 is interpreted. A v1 or missing hierarchy is reported
-  as unsupported/unavailable, never treated as unlimited.
-- Cgroup paths are taken from the kernel's current-process entry, reject
-  parent traversal, and are resolved under the fixed cgroup root. Cgroup file
-  symlink escapes are refused.
+- Unified cgroup v2 is preferred. When its resource file is missing, the
+  provider can map that controller's v1 membership through `/proc/self/cgroup`
+  and `/proc/self/mountinfo`. V1 CPU quota uses `cpu.cfs_quota_us` and
+  `cpu.cfs_period_us`; v1 memory uses `memory.limit_in_bytes` and
+  `memory.usage_in_bytes`. The large v1 memory limit sentinel and CPU quota
+  `-1` are reported as `unlimited`, never as zero.
+- Cgroup paths reject parent traversal and must map into one unambiguous
+  controller mount below the fixed cgroup root. Mismatched roots, ambiguous
+  mounts, missing controllers, and cgroup file symlink escapes remain explicit
+  unavailable or unsupported facts.
 - Malformed units, invalid counters and unknown architecture/libc values remain
   explicit. The provider does not guess or substitute a host-wide value for a
   failed constrained-process observation.
@@ -96,11 +104,11 @@ reported resources.
 ## Conformance and current limits
 
 `tests/test_linux_machine_observation.py` exercises ordinary and constrained
-fixtures, file and output bounds, malformed data, cgroup path escapes,
-unlimited limits, missing and uninitialized identity, malformed and symlinked
-machine IDs, stable bounded fingerprints, and unknown architecture/libc. These
-tests establish behavior of this provider implementation, not portability or
-independent host attestation.
+v1/v2 fixtures, file and output bounds, malformed data, cgroup path and file
+escapes, unlimited limits, missing and uninitialized identity, malformed and
+symlinked machine IDs, stable bounded fingerprints, and unknown
+architecture/libc. These tests establish behavior of this provider
+implementation, not portability or independent host attestation.
 
 The MNCS-Alpine consumer uses `mncs.std.json_cursor.v1`'s strict cursor for
 JSON grammar, then checks the experimental provider prefix, required keys and

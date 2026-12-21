@@ -44,6 +44,13 @@ A provider must declare supported contract versions and limits as **facts**, not
 
 The experimental Linux machine-observation/1 provider reports machine_identity as configured when the caller supplies --instance-id. Otherwise it observes a regular, non-symlink /etc/machine-id and emits the first 128 bits of its SHA-256 digest with source machine-id-sha256-128. A missing or uninitialized file remains unknown; malformed, unreadable, or symlinked input is unavailable. This fingerprint avoids returning the raw machine ID, but it is still stable and correlatable. It does not prove uniqueness or attestation, and cloned guests must rotate their machine ID before boot.
 
+The same provider reads cgroup v2 resource files first and uses a mapped cgroup
+v1 controller when the corresponding v2 file is missing. V1 membership and
+mount roots must resolve to one controller mount below the fixed cgroup root;
+ambiguous or escaping mounts remain unavailable. CPU quota and memory limit are
+reported as observations, `unlimited`, `unsupported`, or `unavailable`; they
+are not reservations or readiness approvals.
+
 Two providers that expose the same method names but differ in cancellation, write durability, clock semantics, security enforcement, or error handling are **not interchangeable** without contract reconciliation.
 
 ## Conformance strategy

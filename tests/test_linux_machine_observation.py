@@ -49,6 +49,27 @@ class LinuxMachineObservationTests(unittest.TestCase):
             self.addCleanup(item.stop)
         self.addCleanup(self.temp.cleanup)
 
+    def configure_cgroup_v1(self) -> tuple[Path, Path]:
+        cpu_mount = self.cgroup / "cpu,cpuacct group"
+        memory_mount = self.cgroup / "memory"
+        cpu_group = cpu_mount / "slice" / "guest"
+        memory_group = memory_mount / "slice" / "guest"
+        cpu_group.mkdir(parents=True)
+        memory_group.mkdir(parents=True)
+        (self.proc / "self" / "cgroup").write_text(
+            "1:cpu,cpuacct:/slice/guest\n2:memory:/slice/guest\n",
+            encoding="ascii",
+        )
+        escaped_cpu_mount = str(cpu_mount).replace(" ", "\\040")
+        (self.proc / "self" / "mountinfo").write_text(
+            f"36 25 0:41 / {escaped_cpu_mount} rw,nosuid,nodev - "
+            "cgroup cgroup rw,cpu,cpuacct\n"
+            f"37 25 0:42 / {memory_mount} rw,nosuid,nodev - "
+            "cgroup cgroup rw,memory\n",
+            encoding="ascii",
+        )
+        return cpu_group, memory_group
+
     def test_reads_provider_facts_and_keeps_unprovisioned_identity_unknown(self) -> None:
         snapshot = provider.observe(paths=self.paths, captured_at_unix_ms=1_797_000_000_000)
 
@@ -89,7 +110,7 @@ class LinuxMachineObservationTests(unittest.TestCase):
         self.assertEqual(first["collection_status"], "complete")
         self.assertLessEqual(len(provider.render(first)), provider.MAX_OUTPUT_BYTES)
 
-    def test_alpine_machine_id_with_nonunified_cgroup_fits_consumer_bound(self) -> None:
+    def test_nonunified_cgroup_without_mountinfo_is_unavailable_and_bounded(self) -> None:
         machine_id = "0123456789abcdef0123456789abcdef"
         (self.etc / "machine-id").write_text(machine_id + "\n", encoding="ascii")
         (self.proc / "meminfo").write_text(
@@ -110,12 +131,134 @@ class LinuxMachineObservationTests(unittest.TestCase):
         self.assertEqual(snapshot["collection_status"], "partial")
         self.assertEqual(snapshot["machine_identity"]["status"], "observed")
         self.assertEqual(snapshot["processors"]["status"], "observed")
-        self.assertEqual(snapshot["processors"]["quota_status"], "unsupported")
-        self.assertEqual(snapshot["processors"]["quota_reason"], "not-unified-cgroup-v2")
-        self.assertEqual(snapshot["memory"]["limit_status"], "unsupported")
+        self.assertEqual(snapshot["processors"]["quota_status"], "unavailable")
+        self.assertEqual(snapshot["processors"]["quota_reason"], "missing")
+        self.assertEqual(snapshot["memory"]["limit_status"], "unavailable")
         rendered = provider.render(snapshot)
         self.assertLessEqual(len(rendered), provider.MAX_OUTPUT_BYTES)
         self.assertEqual(json.loads(rendered), snapshot)
+
+    def test_reads_cgroup_v1_cpu_and_memory_through_mapped_mounts(self) -> None:
+        cpu_group, memory_group = self.configure_cgroup_v1()
+        (self.etc / "machine-id").write_text(
+            "0123456789abcdef0123456789abcdef\n", encoding="ascii",
+        )
+        (cpu_group / "cpu.cfs_quota_us").write_text("150000\n", encoding="ascii")
+        (cpu_group / "cpu.cfs_period_us").write_text("100000\n", encoding="ascii")
+        (memory_group / "memory.limit_in_bytes").write_text(
+            "1073741824\n", encoding="ascii",
+        )
+        (memory_group / "memory.usage_in_bytes").write_text(
+            "536870912\n", encoding="ascii",
+        )
+
+        snapshot = provider.observe(paths=self.paths, captured_at_unix_ms=1)
+
+        self.assertEqual(snapshot["collection_status"], "complete")
+        self.assertEqual(snapshot["processors"]["quota_millicores"], 1500)
+        self.assertEqual(snapshot["processors"]["quota_status"], "observed")
+        self.assertEqual(snapshot["memory"]["limit_bytes"], 1_073_741_824)
+        self.assertEqual(snapshot["memory"]["limit_status"], "observed")
+        self.assertEqual(snapshot["memory"]["current_bytes"], 536_870_912)
+        self.assertEqual(snapshot["memory"]["current_bytes_status"], "observed")
+        rendered = provider.render(snapshot)
+        self.assertLessEqual(len(rendered), provider.MAX_OUTPUT_BYTES)
+        self.assertEqual(json.loads(rendered), snapshot)
+
+    def test_hybrid_hierarchy_falls_back_to_v1_when_v2_files_are_missing(self) -> None:
+        cpu_group, memory_group = self.configure_cgroup_v1()
+        (self.etc / "machine-id").write_text(
+            "0123456789abcdef0123456789abcdef\n", encoding="ascii",
+        )
+        (self.proc / "self" / "cgroup").write_text(
+            "0::/slice/guest\n"
+            "1:cpu,cpuacct:/slice/guest\n"
+            "2:memory:/slice/guest\n",
+            encoding="ascii",
+        )
+        v2_group = self.cgroup / "slice" / "guest"
+        for filename in ("cpu.max", "memory.max", "memory.current"):
+            (v2_group / filename).unlink()
+        (cpu_group / "cpu.cfs_quota_us").write_text("250000\n", encoding="ascii")
+        (cpu_group / "cpu.cfs_period_us").write_text("100000\n", encoding="ascii")
+        (memory_group / "memory.limit_in_bytes").write_text(
+            "2147483648\n", encoding="ascii",
+        )
+        (memory_group / "memory.usage_in_bytes").write_text(
+            "1073741824\n", encoding="ascii",
+        )
+
+        snapshot = provider.observe(paths=self.paths, captured_at_unix_ms=1)
+
+        self.assertEqual(snapshot["collection_status"], "complete")
+        self.assertEqual(snapshot["processors"]["quota_millicores"], 2500)
+        self.assertEqual(snapshot["memory"]["limit_bytes"], 2_147_483_648)
+        self.assertEqual(snapshot["memory"]["current_bytes"], 1_073_741_824)
+        self.assertLessEqual(len(provider.render(snapshot)), provider.MAX_OUTPUT_BYTES)
+
+    def test_cgroup_v1_unlimited_values_are_not_reported_as_zero(self) -> None:
+        cpu_group, memory_group = self.configure_cgroup_v1()
+        (self.etc / "machine-id").write_text(
+            "0123456789abcdef0123456789abcdef\n", encoding="ascii",
+        )
+        (cpu_group / "cpu.cfs_quota_us").write_text("-1\n", encoding="ascii")
+        (cpu_group / "cpu.cfs_period_us").write_text("100000\n", encoding="ascii")
+        (memory_group / "memory.limit_in_bytes").write_text(
+            f"{provider.MAX_SIGNED_VALUE - 4095}\n", encoding="ascii",
+        )
+        (memory_group / "memory.usage_in_bytes").write_text("0\n", encoding="ascii")
+
+        snapshot = provider.observe(paths=self.paths, captured_at_unix_ms=1)
+
+        self.assertEqual(snapshot["processors"]["quota_status"], "unlimited")
+        self.assertIsNone(snapshot["processors"]["quota_millicores"])
+        self.assertEqual(snapshot["memory"]["limit_status"], "unlimited")
+        self.assertIsNone(snapshot["memory"]["limit_bytes"])
+        self.assertEqual(snapshot["memory"]["current_bytes_status"], "observed")
+        self.assertEqual(snapshot["memory"]["current_bytes"], 0)
+
+    def test_cgroup_v1_path_traversal_and_file_escape_are_rejected(self) -> None:
+        cpu_group, memory_group = self.configure_cgroup_v1()
+        (cpu_group / "cpu.cfs_quota_us").write_text("100000\n", encoding="ascii")
+        (cpu_group / "cpu.cfs_period_us").write_text("100000\n", encoding="ascii")
+        (memory_group / "memory.limit_in_bytes").write_text("1024\n", encoding="ascii")
+        (memory_group / "memory.usage_in_bytes").write_text("512\n", encoding="ascii")
+
+        (self.proc / "self" / "cgroup").write_text(
+            "1:cpu,cpuacct:/../../outside\n2:memory:/slice/guest\n",
+            encoding="ascii",
+        )
+        snapshot = provider.observe(paths=self.paths, captured_at_unix_ms=1)
+        self.assertEqual(snapshot["processors"]["quota_status"], "unavailable")
+        self.assertEqual(snapshot["processors"]["quota_reason"], "invalid-cgroup-path")
+
+        (self.proc / "self" / "cgroup").write_text(
+            "1:cpu,cpuacct:/slice/guest\n2:memory:/slice/guest\n",
+            encoding="ascii",
+        )
+        outside = self.root / "outside-cpu-quota"
+        outside.write_text("100000\n", encoding="ascii")
+        (cpu_group / "cpu.cfs_quota_us").unlink()
+        (cpu_group / "cpu.cfs_quota_us").symlink_to(outside)
+        snapshot = provider.observe(paths=self.paths, captured_at_unix_ms=1)
+        self.assertEqual(snapshot["processors"]["quota_status"], "unavailable")
+        self.assertEqual(snapshot["processors"]["quota_reason"], "cgroup-file-escaped")
+
+        outside_mount = self.root / "outside-cgroup-mount"
+        outside_group = outside_mount / "slice" / "guest"
+        outside_group.mkdir(parents=True)
+        (outside_group / "cpu.cfs_quota_us").write_text("100000\n", encoding="ascii")
+        (outside_group / "cpu.cfs_period_us").write_text("100000\n", encoding="ascii")
+        (self.proc / "self" / "mountinfo").write_text(
+            f"36 25 0:41 / {outside_mount} rw,nosuid,nodev - "
+            "cgroup cgroup rw,cpu,cpuacct\n"
+            f"37 25 0:42 / {memory_group.parent.parent} rw,nosuid,nodev - "
+            "cgroup cgroup rw,memory\n",
+            encoding="ascii",
+        )
+        snapshot = provider.observe(paths=self.paths, captured_at_unix_ms=1)
+        self.assertEqual(snapshot["processors"]["quota_status"], "unavailable")
+        self.assertEqual(snapshot["processors"]["quota_reason"], "cgroup-mount-escaped")
 
     def test_invalid_and_uninitialized_machine_ids_are_not_observed(self) -> None:
         for machine_id, status, reason in (

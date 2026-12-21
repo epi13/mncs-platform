@@ -266,10 +266,12 @@ def _cgroup_directory(paths: LinuxPaths) -> tuple[Path | None, str | None]:
     if error is not None or text is None:
         return None, error or "read-failed"
     unified = [line[3:] for line in text.splitlines() if line.startswith("0::")]
-    if len(unified) != 1:
+    if not unified:
         return None, "not-unified-cgroup-v2"
+    if len(unified) != 1:
+        return None, "invalid-cgroup-membership"
     relative = unified[0]
-    if not relative.startswith("/"):
+    if "\x00" in relative or not relative.startswith("/"):
         return None, "invalid-cgroup-path"
     raw_parts = relative.split("/")[1:]
     if any(part in {"", ".", ".."} for part in raw_parts):
@@ -304,62 +306,261 @@ def _read_cgroup_file(
     return _read_bounded(path, MAX_CGROUP_FILE_BYTES)
 
 
+def _mountinfo_unescape(value: str) -> str | None:
+    """Decode the four octal escapes used by Linux mountinfo paths."""
+    decoded: list[str] = []
+    index = 0
+    allowed = {"040", "011", "012", "134"}
+    while index < len(value):
+        character = value[index]
+        if character != "\\":
+            decoded.append(character)
+            index += 1
+            continue
+        escape = value[index + 1:index + 4]
+        if len(escape) != 3 or escape not in allowed:
+            return None
+        decoded.append(chr(int(escape, 8)))
+        index += 4
+    result = "".join(decoded)
+    return None if "\x00" in result else result
+
+
+def _absolute_path_parts(value: str) -> tuple[str, ...] | None:
+    """Return normalized path components without accepting traversal."""
+    if "\x00" in value or not value.startswith("/"):
+        return None
+    parts = value.split("/")[1:]
+    if parts == [""]:
+        return ()
+    if any(part in {"", ".", ".."} for part in parts):
+        return None
+    return tuple(parts)
+
+
+def _cgroup_v1_directory(
+    paths: LinuxPaths, controller: str,
+) -> tuple[Path | None, Path | None, str | None]:
+    """Resolve one v1 controller path through its kernel mount record.
+
+    Membership and mount roots must map into one controller mount below the
+    injected cgroup root. Ambiguous mounts, malformed paths, and escapes stay
+    unavailable.
+    """
+    membership_text, error = _read_bounded(
+        paths.proc / "self" / "cgroup", 16_384,
+    )
+    if error is not None or membership_text is None:
+        return None, None, error or "read-failed"
+
+    memberships: list[str] = []
+    for line in membership_text.splitlines():
+        if not line:
+            continue
+        fields = line.split(":", 2)
+        if len(fields) != 3 or not fields[0].isdigit():
+            return None, None, "invalid-cgroup-membership"
+        controllers = {item for item in fields[1].split(",") if item}
+        if controller in controllers:
+            memberships.append(fields[2])
+    if not memberships:
+        return None, None, "v1-controller-not-listed"
+    if len(memberships) != 1:
+        return None, None, "ambiguous-v1-controller-membership"
+
+    relative_parts = _absolute_path_parts(memberships[0])
+    if relative_parts is None:
+        return None, None, "invalid-cgroup-path"
+
+    mountinfo, error = _read_bounded(paths.proc / "self" / "mountinfo", MAX_FILE_BYTES)
+    if error is not None or mountinfo is None:
+        return None, None, error or "read-failed"
+    try:
+        cgroup_root = paths.cgroup.resolve(strict=True)
+    except OSError:
+        return None, None, "missing-cgroup-root"
+
+    candidates: list[tuple[Path, Path]] = []
+    mismatched_root = False
+    for line in mountinfo.splitlines():
+        left, separator, right = line.partition(" - ")
+        if not separator:
+            continue
+        left_fields = left.split()
+        right_fields = right.split()
+        if (len(left_fields) < 6 or len(right_fields) < 3
+                or right_fields[0] != "cgroup"):
+            continue
+        super_options = set(right_fields[2].split(","))
+        if controller not in super_options:
+            continue
+
+        mount_root_text = _mountinfo_unescape(left_fields[3])
+        mountpoint_text = _mountinfo_unescape(left_fields[4])
+        if mount_root_text is None or mountpoint_text is None:
+            return None, None, "invalid-mountinfo-path"
+        mount_root_parts = _absolute_path_parts(mount_root_text)
+        if (mount_root_parts is None
+                or _absolute_path_parts(mountpoint_text) is None):
+            return None, None, "invalid-mountinfo-path"
+
+        if relative_parts[:len(mount_root_parts)] == mount_root_parts:
+            mapped_parts = relative_parts[len(mount_root_parts):]
+        elif not relative_parts:
+            # A cgroup namespace can expose its own root as "/" while
+            # mountinfo retains the host hierarchy root.
+            mapped_parts = ()
+        else:
+            mismatched_root = True
+            continue
+
+        mountpoint = Path(mountpoint_text)
+        try:
+            resolved_mountpoint = mountpoint.resolve(strict=True)
+        except OSError:
+            continue
+        if not _inside(cgroup_root, resolved_mountpoint):
+            return None, None, "cgroup-mount-escaped"
+        try:
+            candidate = resolved_mountpoint.joinpath(*mapped_parts).resolve(strict=True)
+        except OSError:
+            continue
+        if not _inside(resolved_mountpoint, candidate):
+            return None, None, "cgroup-path-escaped"
+        if candidate.is_dir():
+            candidates.append((candidate, resolved_mountpoint))
+
+    if not candidates:
+        if mismatched_root:
+            return None, None, "cgroup-root-mismatch"
+        return None, None, "v1-controller-mount-missing"
+    if mismatched_root:
+        return None, None, "ambiguous-v1-controller-mount"
+    unique = {(str(directory), str(root)) for directory, root in candidates}
+    if len(unique) != 1:
+        return None, None, "ambiguous-v1-controller-mount"
+    directory_text, mountpoint_text = next(iter(unique))
+    return Path(directory_text), Path(mountpoint_text), None
+
+
+def _cpu_quota_v2(directory: Path, root: Path) -> dict[str, Any]:
+    cpu_text, error = _read_cgroup_file(directory, root, "cpu.max")
+    if error is not None or cpu_text is None:
+        return _fact("unavailable", None, reason=error or "read-failed")
+    fields = cpu_text.split()
+    if len(fields) == 2 and fields[0] == "max":
+        try:
+            period = int(fields[1], 10)
+        except ValueError:
+            period = 0
+        return (
+            _fact("unlimited", None) if period > 0
+            else _fact("unavailable", None, reason="invalid-data")
+        )
+    if len(fields) != 2:
+        return _fact("unavailable", None, reason="invalid-data")
+    try:
+        quota = int(fields[0], 10)
+        period = int(fields[1], 10)
+    except ValueError:
+        quota, period = -1, 0
+    if quota < 0 or period <= 0 or quota > MAX_SIGNED_VALUE // 1000:
+        return _fact("unavailable", None, reason="invalid-data")
+    return _fact("observed", quota * 1000 // period)
+
+
+def _memory_v2(directory: Path, root: Path, filename: str) -> dict[str, Any]:
+    raw, error = _read_cgroup_file(directory, root, filename)
+    if error is not None or raw is None:
+        return _fact("unavailable", None, reason=error or "read-failed")
+    value = raw.strip()
+    if filename == "memory.max" and value == "max":
+        return _fact("unlimited", None)
+    try:
+        amount = int(value, 10)
+    except ValueError:
+        amount = -1
+    if amount < 0 or amount > MAX_SIGNED_VALUE:
+        return _fact("unavailable", None, reason="invalid-data")
+    return _fact("observed", amount)
+
+
+def _v1_failure_fact(error: str) -> dict[str, Any]:
+    status = (
+        "unsupported"
+        if error in {"v1-controller-not-listed", "v1-controller-mount-missing"}
+        else "unavailable"
+    )
+    return _fact(status, None, reason=error)
+
+
+def _cpu_quota_v1(paths: LinuxPaths) -> dict[str, Any]:
+    directory, root, error = _cgroup_v1_directory(paths, "cpu")
+    if error is not None or directory is None or root is None:
+        return _v1_failure_fact(error or "v1-controller-mount-missing")
+    quota_text, error = _read_cgroup_file(directory, root, "cpu.cfs_quota_us")
+    if error is not None or quota_text is None:
+        return _fact("unavailable", None, reason=error or "read-failed")
+    period_text, error = _read_cgroup_file(directory, root, "cpu.cfs_period_us")
+    if error is not None or period_text is None:
+        return _fact("unavailable", None, reason=error or "read-failed")
+    try:
+        quota = int(quota_text.strip(), 10)
+        period = int(period_text.strip(), 10)
+    except ValueError:
+        return _fact("unavailable", None, reason="invalid-data")
+    if quota == -1 and period > 0:
+        return _fact("unlimited", None)
+    if quota < 0 or period <= 0 or quota > MAX_SIGNED_VALUE // 1000:
+        return _fact("unavailable", None, reason="invalid-data")
+    return _fact("observed", quota * 1000 // period)
+
+
+def _memory_v1(paths: LinuxPaths, filename: str) -> dict[str, Any]:
+    directory, root, error = _cgroup_v1_directory(paths, "memory")
+    if error is not None or directory is None or root is None:
+        return _v1_failure_fact(error or "v1-controller-mount-missing")
+    v1_filename = (
+        "memory.limit_in_bytes" if filename == "memory.max"
+        else "memory.usage_in_bytes"
+    )
+    raw, error = _read_cgroup_file(directory, root, v1_filename)
+    if error is not None or raw is None:
+        return _fact("unavailable", None, reason=error or "read-failed")
+    try:
+        amount = int(raw.strip(), 10)
+    except ValueError:
+        amount = -1
+    if amount < 0 or amount > MAX_SIGNED_VALUE:
+        return _fact("unavailable", None, reason="invalid-data")
+    if filename == "memory.max" and amount >= MAX_SIGNED_VALUE - (1 << 20):
+        return _fact("unlimited", None)
+    return _fact("observed", amount)
+
+
 def _cgroup_observations(paths: LinuxPaths) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     directory, error = _cgroup_directory(paths)
-    if error is not None or directory is None:
-        status = "unsupported" if error == "not-unified-cgroup-v2" else "unavailable"
-        reason = error or "missing-cgroup-directory"
+    if error not in {None, "not-unified-cgroup-v2", "missing-cgroup-directory"}:
+        unavailable = _fact("unavailable", None, reason=error)
+        return unavailable, unavailable, unavailable
+
+    if directory is None:
         return (
-            _fact(status, None, reason=reason),
-            _fact(status, None, reason=reason),
-            _fact(status, None, reason=reason),
+            _cpu_quota_v1(paths),
+            _memory_v1(paths, "memory.max"),
+            _memory_v1(paths, "memory.current"),
         )
 
-    cpu_text, cpu_error = _read_cgroup_file(directory, paths.cgroup, "cpu.max")
-    if cpu_error is not None or cpu_text is None:
-        cpu_fact = _fact("unavailable", None, reason=cpu_error or "read-failed")
-    else:
-        fields = cpu_text.split()
-        if len(fields) == 2 and fields[0] == "max":
-            try:
-                period = int(fields[1], 10)
-            except ValueError:
-                period = 0
-            cpu_fact = (
-                _fact("unlimited", None)
-                if period > 0
-                else _fact("unavailable", None, reason="invalid-data")
-            )
-        elif len(fields) == 2:
-            try:
-                quota = int(fields[0], 10)
-                period = int(fields[1], 10)
-            except ValueError:
-                quota, period = -1, 0
-            if quota < 0 or period <= 0 or quota > MAX_SIGNED_VALUE // 1000:
-                cpu_fact = _fact("unavailable", None, reason="invalid-data")
-            else:
-                cpu_fact = _fact("observed", quota * 1000 // period)
-        else:
-            cpu_fact = _fact("unavailable", None, reason="invalid-data")
-
-    memory_facts: list[dict[str, Any]] = []
-    for filename in ("memory.max", "memory.current"):
-        raw, read_error = _read_cgroup_file(directory, paths.cgroup, filename)
-        if read_error is not None or raw is None:
-            memory_facts.append(_fact("unavailable", None, reason=read_error or "read-failed"))
-        elif filename == "memory.max" and raw.strip() == "max":
-            memory_facts.append(_fact("unlimited", None))
-        else:
-            try:
-                value = int(raw.strip(), 10)
-            except ValueError:
-                value = -1
-            if value < 0 or value > MAX_SIGNED_VALUE:
-                memory_facts.append(_fact("unavailable", None, reason="invalid-data"))
-            else:
-                memory_facts.append(_fact("observed", value))
-    return cpu_fact, memory_facts[0], memory_facts[1]
+    cpu_fact = _cpu_quota_v2(directory, paths.cgroup)
+    limit_fact = _memory_v2(directory, paths.cgroup, "memory.max")
+    current_fact = _memory_v2(directory, paths.cgroup, "memory.current")
+    if cpu_fact.get("reason") == "missing":
+        cpu_fact = _cpu_quota_v1(paths)
+    if limit_fact.get("reason") == "missing":
+        limit_fact = _memory_v1(paths, "memory.max")
+    if current_fact.get("reason") == "missing":
+        current_fact = _memory_v1(paths, "memory.current")
+    return cpu_fact, limit_fact, current_fact
 
 
 def _validate_instance_id(instance_id: str | None) -> str | None:
@@ -472,7 +673,7 @@ def observe(
         "libc": libc,
         "processors": {
             "status": processor_count["status"],
-            "source": "affinity+cgroup-v2",
+            "source": "affinity+cgroup",
             "schedulable_logical_count": processor_count["value"],
             "quota_millicores": cpu_quota["value"],
             "quota_status": cpu_quota["status"],
@@ -482,7 +683,7 @@ def observe(
             "status": "observed"
             if memory_total["status"] == "observed" and memory_available["status"] == "observed"
             else "partial",
-            "source": "meminfo+cgroup-v2",
+            "source": "meminfo+cgroup",
             "total_bytes": memory_total["value"],
             "total_bytes_status": memory_total["status"],
             "available_bytes": memory_available["value"],

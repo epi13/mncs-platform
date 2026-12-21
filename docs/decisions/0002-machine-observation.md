@@ -29,7 +29,7 @@ observations are not reservations, readiness approvals or security proofs.
 
 ## Consequences
 
-- Linux paths and cgroup-v2 parsing stay in the provider; consumers use the
+- Linux paths and cgroup-v1/v2 parsing stay in the provider; consumers use the
   versioned record.
 - The Linux implementation can be tested on Fedora and Alpine without exposing
   the physical worker's unrelated state or credentials.
