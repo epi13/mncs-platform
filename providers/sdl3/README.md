@@ -36,7 +36,9 @@ and implement save_word(root, index) and restore_word(root, index, value).
 The latter returns a new root. Word zero always uses boot and checkpoint.
 The extra words start at zero, and restore receives nonzero words in index
 order. Existing single-word files are accepted and extended on the next
-change. Other sizes are rejected before boot. A single rename commits all
+change. Define MNCS_PREVIOUS_WORDS to accept one additional exact legacy
+word count. Missing words start at zero. All other sizes are rejected
+before boot. A single rename commits all
 words, so a partial update never replaces the previous checkpoint.
 
 For replay, pass descriptor, event file and output BMP. Each line supplies

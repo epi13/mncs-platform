@@ -25,6 +25,12 @@ extern void mncs_desktop_app__inspect(uint64_t,int32_t,int32_t*,int64_t*,uint64_
 #ifndef MNCS_CHECKPOINT_WORDS
 #define MNCS_CHECKPOINT_WORDS 1
 #endif
+#ifndef MNCS_PREVIOUS_WORDS
+#define MNCS_PREVIOUS_WORDS 1
+#endif
+#if MNCS_PREVIOUS_WORDS < 1 || MNCS_PREVIOUS_WORDS > MNCS_CHECKPOINT_WORDS
+#error Invalid previous checkpoint size
+#endif
 #if MNCS_CHECKPOINT_WORDS < 1 || MNCS_CHECKPOINT_WORDS > 128
 #error Invalid checkpoint size
 #endif
@@ -221,7 +227,8 @@ static Checkpoint read_checkpoint(const char *path) {
     FILE *file=fopen(path,"rb");
     if(!file){if(errno!=ENOENT)fail("read checkpoint");return data;}
     size_t n=fread(data.words,1,sizeof data.words,file);
-    bool valid=(n==sizeof(int64_t)||n==sizeof data.words) && fgetc(file)==EOF && !ferror(file);
+    bool known=n==sizeof(int64_t)||n==MNCS_PREVIOUS_WORDS*sizeof(int64_t)||n==sizeof data.words;
+    bool valid=known && fgetc(file)==EOF && !ferror(file);
     fclose(file);
     if(!valid)fail("invalid checkpoint length");
     return data;
