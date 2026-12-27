@@ -6,6 +6,13 @@ This provider binds those facilities for a trusted local application on
 Linux x86-64. It contains no simulation or game policy. The interim C ABI
 adapter is necessary because the C11 realization has no native SDL imports.
 
+The provider supplies Unix seconds to desktop.app.utc_date before boot
+and when sampling a live date. The callback returns YYYYMMDD or zero on
+failure. It must be pure and callable before a root exists. With
+MNCS_LIVE_DATE the valid_date callback validates replay day numbers.
+Calendar rules belong to the MNCS application and stdlib. The C11
+backend still needs the provider for the actual wall-clock read.
+
 The linked MNCS module desktop.app supplies boot(seed, UTC YYYYMMDD, saved),
 checkpoint(root), input(root, delta milliseconds, x, y, button, key,
 held, moved), draw(root, index) and inspect(root, index).

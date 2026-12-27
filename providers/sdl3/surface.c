@@ -19,6 +19,10 @@ extern void mncs_engine_platform_surface__frame__delay(int64_t,int32_t*,int64_t*
 extern void mncs_engine_platform_surface__held__key(int32_t,int32_t*,int64_t*,uint64_t);
 extern unsigned char mncs_arena[];
 extern uint64_t mncs_bump;
+extern void mncs_desktop_app__utc__date(int64_t,int32_t*,int64_t*,uint64_t);
+#ifdef MNCS_LIVE_DATE
+extern void mncs_desktop_app__valid__date(int64_t,int32_t*,int64_t*,uint64_t);
+#endif
 extern void mncs_desktop_app__boot(int64_t,int64_t,int64_t,int32_t*,int64_t*,uint64_t);
 extern void mncs_desktop_app__checkpoint(uint64_t,int32_t*,int64_t*,uint64_t);
 extern void mncs_desktop_app__input(uint64_t,double,double,double,int32_t,int32_t,int32_t,int32_t,int32_t*,int64_t*,uint64_t);
@@ -286,10 +290,12 @@ static void write_checkpoint(const char *path,const int64_t *words,size_t bytes)
     if(fclose(file)!=0 || !ok || rename(temp,path)!=0){remove(temp);fail("commit checkpoint");}
 }
 static int64_t utc_date(void) {
-    time_t now=time(NULL);
-    struct tm *day=gmtime(&now);
-    if(!day)fail("read UTC date");
-    return (day->tm_year+1900)*10000+(day->tm_mon+1)*100+day->tm_mday;
+    int32_t status;
+    int64_t date;
+    mncs_desktop_app__utc__date((int64_t)time(NULL),&status,&date,0);
+    check(status);
+    if(!date)fail("read UTC date");
+    return date;
 }
 #ifdef MNCS_DATED_WORD
 static int64_t dated_checkpoint(char *path,size_t size,const char *storage,int64_t date) {
@@ -377,8 +383,10 @@ int main(int argc,char **argv) {
 #ifdef MNCS_LIVE_DATE
             if(!strncmp(line,"@utc ",5)) {
                 char trailing;
-                if(sscanf(line+5,"%8" SCNd64 " %c",&observed,&trailing)!=1 ||
-                   observed<10000101 || observed>99991231)fail("replay date");
+                if(sscanf(line+5,"%8" SCNd64 " %c",&observed,&trailing)!=1)fail("replay date");
+                mncs_desktop_app__valid__date(observed,&status,&value,0);
+                check(status);
+                if(!value)fail("replay date");
                 continue;
             }
 #endif
