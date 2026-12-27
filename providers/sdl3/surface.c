@@ -118,10 +118,73 @@ static void transport_stream(SDL_AudioStream **slot,bool pause,bool discard) {
         fail("audio transport");
     }
 }
+extern void mncs_engine_platform_surface__release__ratio(double,int32_t*,int64_t*,uint64_t);
+// One logical device per SDL_OpenAudioDeviceStream. Only the callback
+// advances phase. Detach it synchronously before recycling the slot.
+enum { TAILS=32, INTERVALS=1024 };
+typedef struct {
+    SDL_AudioStream *stream;
+    SDL_AtomicInt done;
+    double phase;
+    int ms;
+    float gain[INTERVALS+1];
+} Tail;
+static Tail tails[TAILS];
+static void SDLCALL fade_tail(void *data,const SDL_AudioSpec *spec,float *buffer,int bytes) {
+    Tail *t=data;
+    int frames=bytes/(sizeof(float)*spec->channels);
+    double step=1000.0*INTERVALS/((double)t->ms*spec->freq);
+    for(int i=0;i<frames;i++) {
+        if(t->phase>=INTERVALS) {
+            memset(buffer+i*spec->channels,0,(frames-i)*spec->channels*sizeof(float));
+            SDL_SetAtomicInt(&t->done,1);
+            return;
+        }
+        int k=(int)t->phase;
+        float scale=t->gain[k]+(t->gain[k+1]-t->gain[k])*(float)(t->phase-k);
+        for(int j=0;j<spec->channels;j++)buffer[i*spec->channels+j]*=scale;
+        t->phase+=step;
+    }
+}
+static void close_tail(Tail *t) {
+    if(!SDL_SetAudioPostmixCallback(SDL_GetAudioStreamDevice(t->stream),NULL,NULL))fail("detach release");
+    SDL_DestroyAudioStream(t->stream);
+    t->stream=NULL;
+}
+static void retire(SDL_AudioStream **slot,int ms) {
+    if(!*slot || ms<=0 || SDL_GetAudioStreamQueued(*slot)<=0)return;
+    for(int i=0;i<TAILS;i++) {
+        Tail *t=&tails[i];
+        if(t->stream && SDL_GetAtomicInt(&t->done))close_tail(t);
+        if(t->stream)continue;
+        int32_t status;
+        int64_t bits;
+        double ratio;
+        mncs_engine_platform_surface__release__ratio(SDL_GetAudioStreamGain(*slot),&status,&bits,0);
+        check(status);
+        memcpy(&ratio,&bits,sizeof ratio);
+        double scale=1.0;
+        for(int j=0;j<=INTERVALS;j++,scale*=ratio)t->gain[j]=(float)scale;
+        t->ms=ms;
+        t->phase=0;
+        SDL_SetAtomicInt(&t->done,0);
+        t->stream=*slot;
+        if(!SDL_SetAudioPostmixCallback(SDL_GetAudioStreamDevice(*slot),fade_tail,t))fail("attach release");
+        *slot=NULL;
+        return;
+    }
+}
 static void transport(int64_t mode) {
     if(mode<0 || mode>2)fail("audio transport mode");
     bool pause=mode==1;
-    if(!sound || pause==suspended)return;
+    if(!sound)return;
+    for(int i=0;i<TAILS;i++) {
+        Tail *t=&tails[i];
+        if(!t->stream)continue;
+        if(SDL_GetAtomicInt(&t->done) || (mode==2 && suspended))close_tail(t);
+        else if(pause!=suspended)transport_stream(&t->stream,pause,false);
+    }
+    if(pause==suspended)return;
     for(int i=1;i<CHANNELS;i++) {
         transport_stream(&loops[i],pause,mode==2);
         if(mode==2)playing[i]=0;
@@ -132,7 +195,7 @@ static void transport(int64_t mode) {
     }
     suspended=pause;
 }
-static void play(int id,int channel,int64_t value,int limit,int attack,int rate,double left,double right,double b0,double a1) {
+static void play(int id,int channel,int64_t value,int limit,int attack,int release,int rate,double left,double right,double b0,double a1) {
     if(!sound || suspended)return;
     if(channel<0 || channel>=CHANNELS || value<0 || value>1000001)fail("audio command");
     int32_t status;
@@ -171,6 +234,7 @@ static void play(int id,int channel,int64_t value,int limit,int attack,int rate,
         fail("invalid audio resource");
     if(rate && (channel || info.channels!=1 || info.samplerate!=rate))fail("spatial source format");
     SDL_AudioSpec spec={SDL_AUDIO_F32,rate?2:info.channels,info.samplerate};
+    if(!channel)retire(slot,release);
     if(*slot && !channel) {
         SDL_AudioSpec previous;
         if(!SDL_GetAudioStreamFormat(*slot,&previous,NULL))fail("voice format");
@@ -273,7 +337,7 @@ static bool dispatch(int64_t address,bool *running) {
         dst.w=s->w;dst.h=s->h;
         if(!t||!SDL_RenderTexture(renderer,t,NULL,&dst))fail("text");
         SDL_DestroyTexture(t);SDL_DestroySurface(s);
-    } else if(kind==6)play(id,p[6].n,p[8].i,p[5].n,p[4].n,p[7].n,p[10].d,p[11].d,p[9].d,p[1].d);
+    } else if(kind==6)play(id,p[6].n,p[8].i,p[5].n,p[4].n,p[0].n,p[7].n,p[10].d,p[11].d,p[9].d,p[1].d);
     else fail("unsupported primitive");
     return true;
 }
@@ -502,6 +566,7 @@ int main(int argc,char **argv) {
         }
     }
     if(replay){if(!frame)fail("empty replay");snapshot(argv[3]);fclose(in);}
+    for(int i=0;i<TAILS;i++)if(tails[i].stream)close_tail(&tails[i]);
     for(int i=1;i<CHANNELS;i++)if(loops[i])SDL_DestroyAudioStream(loops[i]);
     for(int i=0;i<N;i++){
         if(textures[i])SDL_DestroyTexture(textures[i]);

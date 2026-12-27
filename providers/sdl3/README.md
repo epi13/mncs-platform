@@ -120,3 +120,18 @@ coefficients, advances filter history and weights both outputs.
 The layout generator verifies six f64 cells in StereoFrame. The adapter
 copies the first two cells to SDL as floats and keeps only the last
 frame across decoder blocks. Ordinary sounds and continuous loops keep sy at zero.
+
+## One-shot replacement
+
+Sound color carries the release duration in milliseconds. Zero retains
+immediate replacement. Link the engine surface release_ratio callback.
+When reusing a stream with queued audio, the adapter keeps its logical
+device alive while the new shot starts. The engine supplies the ratio for
+1024 equal intervals. The adapter expands this into an immutable gain table
+before registering the SDL postmix callback. The audio thread interpolates
+at the actual output rate and never enters the MNCS arena.
+
+The main thread detaches completed callbacks before destroying their
+streams. Pause includes outgoing voices. Resume with discard drops them.
+Up to 32 outgoing streams can overlap. If every slot is busy, the adapter
+reuses the selected stream immediately without allocating another device.
