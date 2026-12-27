@@ -6,7 +6,8 @@ This provider binds those facilities for a trusted local application on
 Linux x86-64. It contains no simulation or game policy. The interim C ABI
 adapter is necessary because the C11 realization has no native SDL imports.
 
-The linked MNCS module desktop.app supplies start(seed), update(root, delta
+The linked MNCS module desktop.app supplies boot(seed, UTC YYYYMMDD, saved),
+checkpoint(root), update(root, delta
 milliseconds, x, y, button, key), draw(root, index) and inspect(root, index).
 Coordinates are logical pixels. Input uses SDL button IDs and scancodes,
 with zero for no press. A frame consumes at most one press. Interactive
@@ -22,6 +23,12 @@ the command line. Its first line gives width, height and title. Remaining
 lines bind integer resource IDs to text or paths. Treat these as trusted
 local inputs. This provider is not a file access sandbox. MNCS_FONT can
 override the default Adwaita font. No network access is needed.
+
+Live runs load one opaque eight-byte checkpoint from checkpoint-v1.bin
+in SDL_GetPrefPath("MNCS", title). Missing data starts at zero. Changes
+replace the file by rename in the same directory. The application owns
+the bit layout. Replay uses seed 12345, date 20000101 and an empty checkpoint
+without reading or writing preferences.
 
 For replay, pass descriptor, event file and output BMP. Each line supplies
 delta, x, y, button and scancode. The dummy video and audio drivers run the

@@ -10,11 +10,14 @@
 #include <string.h>
 #include <math.h>
 #include <unistd.h>
+#include <time.h>
+#include <errno.h>
 #include "layout.h"
 
 extern unsigned char mncs_arena[];
 extern uint64_t mncs_bump;
-extern void mncs_desktop_app__start(int64_t,int32_t*,int64_t*,uint64_t);
+extern void mncs_desktop_app__boot(int64_t,int64_t,int64_t,int32_t*,int64_t*,uint64_t);
+extern void mncs_desktop_app__checkpoint(uint64_t,int32_t*,int64_t*,uint64_t);
 extern void mncs_desktop_app__update(uint64_t,double,double,double,int32_t,int32_t,int32_t*,int64_t*,uint64_t);
 extern void mncs_desktop_app__draw(uint64_t,int32_t,int32_t*,int64_t*,uint64_t);
 extern void mncs_desktop_app__inspect(uint64_t,int32_t,int32_t*,int64_t*,uint64_t);
@@ -123,6 +126,32 @@ static void snapshot(const char *path) {
     if(!s||!SDL_SaveBMP(s,path))fail("snapshot");
     SDL_DestroySurface(s);
 }
+// The linked program owns all meanings of this opaque word. The provider
+// supplies an application-private path and commits changes by rename.
+static int64_t read_word(const char *path) {
+    if(!path)return 0;
+    FILE *file=fopen(path,"rb");
+    if(!file){if(errno!=ENOENT)fail("read checkpoint");return 0;}
+    int64_t value;
+    bool valid=fread(&value,sizeof value,1,file)==1 && fgetc(file)==EOF && !ferror(file);
+    fclose(file);
+    if(!valid)fail("invalid checkpoint length");
+    return value;
+}
+static void write_word(const char *path,int64_t value) {
+    char temp[4096];
+    if(snprintf(temp,sizeof temp,"%s.%ld.tmp",path,(long)getpid())>=(int)sizeof temp)fail("checkpoint path");
+    FILE *file=fopen(temp,"wbx");
+    if(!file)fail("open temporary checkpoint");
+    bool ok=fwrite(&value,sizeof value,1,file)==1;
+    if(fclose(file)!=0 || !ok || rename(temp,path)!=0){remove(temp);fail("commit checkpoint");}
+}
+static int64_t utc_date(void) {
+    time_t now=time(NULL);
+    struct tm *day=gmtime(&now);
+    if(!day)fail("read UTC date");
+    return (day->tm_year+1900)*10000+(day->tm_mon+1)*100+day->tm_mday;
+}
 int main(int argc,char **argv) {
     if(argc==1) {
         const char *base=SDL_GetBasePath();
@@ -154,7 +183,16 @@ int main(int argc,char **argv) {
     font=TTF_OpenFont(face?face:"/usr/share/fonts/adwaita-sans-fonts/AdwaitaSans-Regular.ttf",20);
     if(!font)fail("font (set MNCS_FONT)");
     int32_t status;int64_t value;
-    mncs_desktop_app__start(replay?12345:(int64_t)SDL_GetPerformanceCounter(),&status,&value,0);
+    char path[4096];
+    const char *storage=NULL;
+    if(!replay) {
+        char *base=SDL_GetPrefPath("MNCS",title);
+        if(!base||snprintf(path,sizeof path,"%scheckpoint-v1.bin",base)>=(int)sizeof path)fail("preference path");
+        SDL_free(base);
+        storage=path;
+    }
+    int64_t saved=read_word(storage);
+    mncs_desktop_app__boot(replay?12345:(int64_t)SDL_GetPerformanceCounter(),replay?20000101:utc_date(),saved,&status,&value,0);
     commit(status,value);
     bool running=true;uint64_t before=SDL_GetTicks();float x=w/2,y=h/2;
     int frame=0;
@@ -178,6 +216,9 @@ int main(int argc,char **argv) {
         }
         mncs_desktop_app__update(0,delta,x,y,button,key,&status,&value,0);
         commit(status,value);
+        mncs_desktop_app__checkpoint(0,&status,&value,0);
+        check(status);
+        if(storage && value!=saved){write_word(storage,value);saved=value;}
         SDL_SetRenderDrawColor(renderer,0,0,0,255);SDL_RenderClear(renderer);
         for(int i=0;i<4096;i++) {
             mncs_bump=cursor;
