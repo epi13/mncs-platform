@@ -65,3 +65,15 @@ the Ogg when 64 KiB or less remains. Long stalls can interrupt playback.
 An optional scratch directory following the replay BMP enables a separate
 replay-checkpoint.bin for storage tests. It never selects the live profile.
 Without this argument replay remains stateless.
+
+## Spatial one-shots
+
+Compile with MNCS_SPATIAL_AUDIO to link the engine.platform.surface
+lowpass callback from the generated program. A Sound command with sy
+greater than zero requests mono input at that sample rate and stereo
+output. Channel zero is required. The x and y values carry the channel
+weights, width and height carry normalized filter coefficients, and
+the usual stream gain remains in value. The engine computes the
+coefficients and sample response. The adapter retains the last two
+input and output samples while decoding each clip, including at block
+boundaries. Ordinary sounds and continuous loops keep sy at zero.
