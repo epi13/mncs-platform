@@ -1,0 +1,213 @@
+mncs 0.19;
+
+// Canonical MNCS-native platform capability provider registry and VM binding.
+//
+// Integrates directly with the pure-MNCS `mncs-vm` (`mncs.vm.types.v1` and
+// `mncs.vm.authority.v1`) so platform capability contracts project into VM
+// `CapabilityEnv` and `ProviderTable` without duplicating authority or
+// execution logic.
+module mncs.platform.provider.v1;
+
+use mncs.vm.types.v1 as vm_types;
+use mncs.vm.authority.v1 as vm_auth;
+use mncs.platform.contract.v1 as contract;
+use mncs.platform.identity.v1 as identity;
+use mncs.platform.clock.v1 as clock;
+use mncs.platform.observation.v1 as obs;
+
+// Canonical capability IDs shared between Platform and VM:
+// 1 = machine_observation/1
+// 2 = clock_observation/1
+// 3 = machine_identity/1
+// 4 = memory_sample/1
+// 5 = execution_lifecycle/1
+// 6 = memory_region/1
+// 7 = durable_storage/1
+// 8 = network_transport/1
+// 9 = device_access/1
+// 10 = surface_display_audio/1
+
+record ProviderDescriptor {
+    cap_id: u64,
+    contract_version: u64,
+    available: bool,
+    read_only: bool,
+    max_output_bytes: u64
+}
+
+record ProviderRegistry {
+    profile: contract.TargetProfile,
+    providers: [ProviderDescriptor; 16],
+    count: u64
+}
+
+record VmBindingResult {
+    ok: bool,
+    // 0=bound, 1=capability_unavailable, 2=version_mismatch, 3=target_incompatible
+    refusal_code: u64,
+    caps: vm_auth.CapabilityEnv,
+    table: vm_auth.ProviderTable
+}
+
+record AdmissionSummary {
+    compatible: bool,
+    refusal_code: u64,
+    collection_status: u64,
+    clock_status: u64,
+    identity_status: u64,
+    available_bytes: u64,
+    page_size_bytes: u64,
+    bound_capabilities: u64
+}
+
+fn blank_provider() -> (result: ProviderDescriptor) {
+    return ProviderDescriptor {
+        cap_id: 0, contract_version: 0, available: false,
+        read_only: true, max_output_bytes: 0
+    };
+}
+
+fn registry_for_profile(profile: contract.TargetProfile) -> (result: ProviderRegistry) {
+    let bp: ProviderDescriptor = blank_provider();
+    let p0: ProviderDescriptor = ProviderDescriptor {
+        cap_id: 1, contract_version: 1,
+        available: contract.has_capability(profile, 1),
+        read_only: true, max_output_bytes: 1024
+    };
+    let p1: ProviderDescriptor = ProviderDescriptor {
+        cap_id: 2, contract_version: 1,
+        available: contract.has_capability(profile, 2),
+        read_only: true, max_output_bytes: 1024
+    };
+    let p2: ProviderDescriptor = ProviderDescriptor {
+        cap_id: 3, contract_version: 1,
+        available: contract.has_capability(profile, 4),
+        read_only: true, max_output_bytes: 256
+    };
+    let p3: ProviderDescriptor = ProviderDescriptor {
+        cap_id: 4, contract_version: 1,
+        available: contract.has_capability(profile, 8),
+        read_only: true, max_output_bytes: 4096
+    };
+    let arr0: [ProviderDescriptor; 16] = [bp; 16];
+    let arr1: [ProviderDescriptor; 16] = replace(arr0, 0, p0);
+    let arr2: [ProviderDescriptor; 16] = replace(arr1, 1, p1);
+    let arr3: [ProviderDescriptor; 16] = replace(arr2, 2, p2);
+    let arr4: [ProviderDescriptor; 16] = replace(arr3, 3, p3);
+    return ProviderRegistry { profile: profile, providers: arr4, count: 4 };
+}
+
+fn find_provider(reg: ProviderRegistry, cap_id: u64) -> (result: u64) {
+    iterate i up_to 16 carrying idx: u64 = 16 {
+        if i >= reg.count || idx < 16 { return idx; }
+        next idx = select(reg.providers[i].cap_id == cap_id, i, idx);
+    }
+    return idx;
+}
+
+// Fail-closed capability binding into MNCS VM authority structures.
+fn bind_capability_to_vm(
+    reg: ProviderRegistry,
+    cap_id: u64,
+    required_version: u64,
+    op_id: u64,
+    observed_value: vm_types.VmValue,
+    caps: vm_auth.CapabilityEnv,
+    table: vm_auth.ProviderTable
+) -> (result: VmBindingResult) {
+    let idx: u64 = find_provider(reg, cap_id);
+    if idx >= 16 {
+        return VmBindingResult { ok: false, refusal_code: 1, caps: caps, table: table };
+    }
+    let desc: ProviderDescriptor = reg.providers[idx];
+    if !desc.available {
+        return VmBindingResult { ok: false, refusal_code: 1, caps: caps, table: table };
+    }
+    if desc.contract_version != required_version {
+        return VmBindingResult { ok: false, refusal_code: 2, caps: caps, table: table };
+    }
+    let caps2: vm_auth.CapabilityEnv = vm_auth.cap_env_grant(caps, cap_id);
+    let table2: vm_auth.ProviderTable = vm_auth.provider_bind_const(table, cap_id, op_id, observed_value);
+    return VmBindingResult { ok: true, refusal_code: 0, caps: caps2, table: table2 };
+}
+
+// Standalone native entry point: validates target compatibility, classifies
+// machine identity, clock, and memory observations, and binds authorized
+// platform capabilities into VM authority.
+fn observe_and_admit(
+    target_kind: u64,
+    req_caps_mask: u64,
+    mem_total_kib: u64,
+    mem_avail_kib: u64,
+    page_size: u64,
+    wall_ns: i64,
+    mono_start_ns: i64,
+    mono_end_ns: i64
+) -> (result: AdmissionSummary) {
+    let profile: contract.TargetProfile = select(
+        target_kind == 1, contract.profile_fedora_x86_64(),
+        select(target_kind == 2, contract.profile_alpine_x86_64(),
+            select(target_kind == 3, contract.profile_alpine_rpi_zero2w(),
+                select(target_kind == 4, contract.profile_freebsd_worker04(),
+                    select(target_kind == 5, contract.profile_windows_gpu(1),
+                        select(target_kind == 6, contract.profile_riscv64_sbc(),
+                            contract.profile_esp32_s3())))))
+    );
+    let req: contract.PlatformRequirement = contract.PlatformRequirement {
+        req_os: 0, req_arch: 0, req_libc: 0, req_accel: 0,
+        required_caps_mask: req_caps_mask,
+        min_ram_kib: 0,
+        require_qualified: false
+    };
+    let dec: contract.MatchDecision = contract.satisfies_requirement(profile, req);
+    if !dec.compatible {
+        return AdmissionSummary {
+            compatible: false, refusal_code: dec.refusal_code,
+            collection_status: 2, clock_status: 2, identity_status: 3,
+            available_bytes: 0, page_size_bytes: 0, bound_capabilities: 0
+        };
+    }
+
+    let id_fact: identity.MachineIdentityFact = identity.classify_configured_id([97, 108, 112, 105, 110, 101, 45, 48, 49]);
+    let clk_obs: clock.ClockObservation = clock.evaluate_clock_sample(clock.RawClockSample {
+        wall_available: true, wall_unix_ns: wall_ns,
+        wall_res_available: true, wall_res_ns: 1, wall_adjustable: true,
+        mono_available: true, mono_start_ns: mono_start_ns, mono_end_ns: mono_end_ns,
+        mono_res_available: true, mono_res_ns: 1, mono_includes_suspend: false
+    });
+    let snap: obs.RawMachineSnapshot = obs.RawMachineSnapshot {
+        os_family: profile.os,
+        arch_token: select(profile.arch == 2, [97, 97, 114, 99, 104, 54, 52], [120, 56, 54, 95, 54, 52]),
+        libc_token: select(profile.libc == 2, [109, 117, 115, 108], [103, 108, 105, 98, 99]),
+        schedulable_cpus_ok: true, schedulable_cpus: 4,
+        cgroup_path_safe: true, cgroup_v2_cpu_present: true,
+        cgroup_cpu_unlimited: true, cgroup_cpu_quota_us: -1, cgroup_cpu_period_us: 100000,
+        mem_total_kib_ok: true, mem_total_kib: mem_total_kib,
+        mem_avail_kib_ok: true, mem_avail_kib: mem_avail_kib,
+        cgroup_mem_present: true, cgroup_mem_unlimited: true, cgroup_mem_limit_bytes: 0,
+        cgroup_mem_current_ok: true, cgroup_mem_current_bytes: 0,
+        page_size_bytes: page_size, captured_at_unix_ms: wall_ns / 1000000
+    };
+    let m_obs: obs.MachineObservation = obs.evaluate_machine_snapshot(snap, id_fact);
+
+    let reg: ProviderRegistry = registry_for_profile(profile);
+    let b1: VmBindingResult = bind_capability_to_vm(
+        reg, 4, 1, 1, vm_types.int_value(64, false, m_obs.memory.available_bytes),
+        vm_auth.cap_env_empty(), vm_auth.provider_table_empty()
+    );
+    let b2: VmBindingResult = bind_capability_to_vm(
+        reg, 2, 1, 1, vm_types.int_value(64, false, clk_obs.elapsed_between_reads_ns),
+        b1.caps, b1.table
+    );
+
+    return AdmissionSummary {
+        compatible: true,
+        refusal_code: 0,
+        collection_status: m_obs.collection_status,
+        clock_status: clk_obs.collection_status,
+        identity_status: id_fact.status,
+        available_bytes: m_obs.memory.available_bytes,
+        page_size_bytes: m_obs.page_size_bytes,
+        bound_capabilities: b2.caps.granted_count
+    };
+}

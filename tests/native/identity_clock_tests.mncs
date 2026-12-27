@@ -1,0 +1,78 @@
+mncs 0.19;
+
+module mncs.platform.tests.identity_clock;
+
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.platform.identity.v1 as identity;
+use mncs.platform.clock.v1 as clock;
+
+test machine_identity_classification_and_safety() -> (result: TestResult) {
+    // 1. Valid 32-hex machine-id + trailing LF -> observed (0), 32-char SHA-256-128 hex
+    let raw_id: [byte; up_to 1024] = [
+        48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 97, 98, 99, 100, 101, 102,
+        48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 65, 66, 67, 68, 69, 70, 10
+    ];
+    let f_ok: identity.MachineIdentityFact = identity.classify_machine_id(raw_id, true, true);
+    let j_ok: [byte; up_to 256] = identity.emit_identity_json(f_ok);
+
+    // 2. All-zero machine-id -> unknown (2), reason 2
+    let zeros: [byte; up_to 1024] = [
+        48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48,
+        48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48, 48
+    ];
+    let f_zero: identity.MachineIdentityFact = identity.classify_machine_id(zeros, true, true);
+
+    // 3. Missing -> unknown (2), reason 1; symlink -> unavailable (3), reason 5
+    let f_miss: identity.MachineIdentityFact = identity.classify_machine_id([], false, false);
+    let f_sym: identity.MachineIdentityFact = identity.classify_machine_id(raw_id, true, false);
+
+    // 4. Configured instance ID accepted; space-containing ID rejected
+    let f_cfg: identity.MachineIdentityFact = identity.classify_configured_id([97, 108, 112, 105, 110, 101, 45, 49]);
+    let f_bad_cfg: identity.MachineIdentityFact = identity.classify_configured_id([97, 32, 98]);
+
+    return from_assertion(equals_bool(
+        true,
+        f_ok.status == 0 && f_ok.source == 2 && f_ok.value_len == 32 && j_ok.len > 40
+            && f_zero.status == 2 && f_zero.reason == 2
+            && f_miss.status == 2 && f_miss.reason == 1
+            && f_sym.status == 3 && f_sym.reason == 5
+            && f_cfg.status == 1 && f_cfg.source == 1 && f_cfg.value_len == 8
+            && f_bad_cfg.status == 3,
+        30101
+    ));
+}
+
+test clock_observation_bracketing_and_refusals() -> (result: TestResult) {
+    // 1. Complete sample
+    let c_ok: clock.ClockObservation = clock.evaluate_clock_sample(clock.RawClockSample {
+        wall_available: true, wall_unix_ns: 1735200000000000000,
+        wall_res_available: true, wall_res_ns: 1, wall_adjustable: true,
+        mono_available: true, mono_start_ns: 5000, mono_end_ns: 5450,
+        mono_res_available: true, mono_res_ns: 1, mono_includes_suspend: false
+    });
+
+    // 2. Non-monotonic bracket (end < start) -> mono unavailable (3), reason 2, partial (1)
+    let c_back: clock.ClockObservation = clock.evaluate_clock_sample(clock.RawClockSample {
+        wall_available: true, wall_unix_ns: 1735200000000000000,
+        wall_res_available: true, wall_res_ns: 1, wall_adjustable: true,
+        mono_available: true, mono_start_ns: 6000, mono_end_ns: 5999,
+        mono_res_available: true, mono_res_ns: 1, mono_includes_suspend: false
+    });
+
+    // 3. Missing wall resolution keeps wall observed while marking collection partial
+    let c_part: clock.ClockObservation = clock.evaluate_clock_sample(clock.RawClockSample {
+        wall_available: true, wall_unix_ns: 1735200000000000000,
+        wall_res_available: false, wall_res_ns: 0, wall_adjustable: true,
+        mono_available: true, mono_start_ns: 100, mono_end_ns: 120,
+        mono_res_available: true, mono_res_ns: 1, mono_includes_suspend: false
+    });
+
+    return from_assertion(equals_bool(
+        true,
+        c_ok.collection_status == 0 && c_ok.wall_accuracy_status == 2 && c_ok.elapsed_between_reads_ns == 450
+            && c_back.collection_status == 1 && c_back.mono_status == 3 && c_back.mono_reason == 2
+            && c_part.collection_status == 1 && c_part.wall_status == 0 && c_part.wall_res_status == 3,
+        30102
+    ));
+}

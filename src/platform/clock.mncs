@@ -1,0 +1,88 @@
+mncs 0.19;
+
+// Canonical MNCS-native clock observation contract (`mncs.platform.clock-observation/1`).
+//
+// Replaces `src/mncs_platform/clock_observe.py`.
+//
+// Invariants:
+// - Wall clock and monotonic clock remain separate facts.
+// - Wall accuracy stays `unknown` (never overstated from resolution).
+// - Monotonic bracket requires `sample_end_ns >= sample_start_ns`; a non-monotonic
+//   pair fails closed as `unavailable` (never substituting wall time).
+// - A failed resolution query keeps a valid clock reading visible while marking
+//   `collection_status` as `partial`.
+module mncs.platform.clock.v1;
+
+record RawClockSample {
+    wall_available: bool,
+    wall_unix_ns: i64,
+    wall_res_available: bool,
+    wall_res_ns: u64,
+    wall_adjustable: bool,
+    mono_available: bool,
+    mono_start_ns: i64,
+    mono_end_ns: i64,
+    mono_res_available: bool,
+    mono_res_ns: u64,
+    mono_includes_suspend: bool
+}
+
+record ClockObservation {
+    // collection_status: 0 = complete, 1 = partial, 2 = refused
+    collection_status: u64,
+    // wall_status: 0 = observed, 3 = unavailable
+    wall_status: u64,
+    wall_unix_ns: i64,
+    // wall_res_status: 0 = observed, 3 = unavailable
+    wall_res_status: u64,
+    wall_res_ns: u64,
+    // accuracy_status is always 2 (unknown) under clock-observation/1
+    wall_accuracy_status: u64,
+    wall_adjustable: bool,
+    // mono_status: 0 = observed, 3 = unavailable
+    mono_status: u64,
+    // mono_reason: 0 = ok, 1 = source_unavailable, 2 = non_monotonic_bracket
+    mono_reason: u64,
+    mono_start_ns: i64,
+    mono_end_ns: i64,
+    elapsed_between_reads_ns: u64,
+    mono_res_status: u64,
+    mono_res_ns: u64,
+    mono_includes_suspend: bool
+}
+
+fn evaluate_clock_sample(raw: RawClockSample) -> (result: ClockObservation) {
+    let wall_ok: bool = raw.wall_available;
+    let wall_res_ok: bool = wall_ok && raw.wall_res_available && raw.wall_res_ns > 0;
+
+    let mono_non_decreasing: bool = raw.mono_available && raw.mono_end_ns >= raw.mono_start_ns;
+    let mono_ok: bool = mono_non_decreasing;
+    let mono_reason: u64 = select(
+        !raw.mono_available, 1,
+        select(!mono_non_decreasing, 2, 0)
+    );
+    let elapsed: u64 = select(mono_ok, (raw.mono_end_ns -% raw.mono_start_ns) as u64, 0);
+    let mono_res_ok: bool = mono_ok && raw.mono_res_available && raw.mono_res_ns > 0;
+
+    let complete: bool = wall_ok && wall_res_ok && mono_ok && mono_res_ok;
+    let any_ok: bool = wall_ok || mono_ok;
+    let coll: u64 = select(complete, 0, select(any_ok, 1, 2));
+
+    return ClockObservation {
+        collection_status: coll,
+        wall_status: select(wall_ok, 0, 3),
+        wall_unix_ns: select(wall_ok, raw.wall_unix_ns, 0),
+        wall_res_status: select(wall_res_ok, 0, 3),
+        wall_res_ns: select(wall_res_ok, raw.wall_res_ns, 0),
+        wall_accuracy_status: 2,
+        wall_adjustable: raw.wall_adjustable,
+        mono_status: select(mono_ok, 0, 3),
+        mono_reason: mono_reason,
+        mono_start_ns: select(mono_ok, raw.mono_start_ns, 0),
+        mono_end_ns: select(mono_ok, raw.mono_end_ns, 0),
+        elapsed_between_reads_ns: elapsed,
+        mono_res_status: select(mono_res_ok, 0, 3),
+        mono_res_ns: select(mono_res_ok, raw.mono_res_ns, 0),
+        mono_includes_suspend: raw.mono_includes_suspend
+    };
+}

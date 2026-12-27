@@ -1,0 +1,241 @@
+mncs 0.19;
+
+// Canonical MNCS-native machine observation contract (`mncs.platform.machine-observation/1`).
+//
+// Replaces `src/mncs_platform/linux_observe.py` and `providers/linux/memory_sample.c`
+// parsing/classification logic in pure MNCS.
+//
+// Invariants:
+// - Architecture and libc are normalized from explicit runtime reports; libc is
+//   never inferred from a distribution name.
+// - Cgroup v2 is preferred; when absent, mapped v1 controller limits are evaluated.
+// - Cgroup v1 sentinel (>= 9223372036854771712) and CPU quota -1 are `unlimited` (5),
+//   never zero.
+// - Cgroup paths reject `..` traversal and symlink escapes as `unavailable` (3).
+// - Memory values in KiB convert to bytes with overflow checking.
+// - `collection_status` is `complete` (0) iff all declared dimensions are acceptable.
+module mncs.platform.observation.v1;
+
+use mncs.platform.contract.v1 as contract;
+use mncs.platform.identity.v1 as identity;
+
+record QuotaFact {
+    // status: 0=observed, 3=unavailable, 4=unsupported, 5=unlimited
+    status: u64,
+    millicores: u64
+}
+
+record MemoryLimitFact {
+    // status: 0=observed, 3=unavailable, 4=unsupported, 5=unlimited
+    status: u64,
+    bytes: u64
+}
+
+record MemoryObservation {
+    total_status: u64,
+    total_bytes: u64,
+    available_status: u64,
+    available_bytes: u64,
+    cgroup_limit_status: u64,
+    cgroup_limit_bytes: u64,
+    cgroup_current_status: u64,
+    cgroup_current_bytes: u64
+}
+
+record RawMachineSnapshot {
+    os_family: u64,
+    arch_token: [byte; up_to 32],
+    libc_token: [byte; up_to 32],
+    schedulable_cpus_ok: bool,
+    schedulable_cpus: u64,
+    cgroup_path_safe: bool,
+    cgroup_v2_cpu_present: bool,
+    cgroup_cpu_unlimited: bool,
+    cgroup_cpu_quota_us: i64,
+    cgroup_cpu_period_us: i64,
+    mem_total_kib_ok: bool,
+    mem_total_kib: u64,
+    mem_avail_kib_ok: bool,
+    mem_avail_kib: u64,
+    cgroup_mem_present: bool,
+    cgroup_mem_unlimited: bool,
+    cgroup_mem_limit_bytes: u64,
+    cgroup_mem_current_ok: bool,
+    cgroup_mem_current_bytes: u64,
+    page_size_bytes: u64,
+    captured_at_unix_ms: i64
+}
+
+record MachineObservation {
+    // collection_status: 0=complete, 1=partial
+    collection_status: u64,
+    os_family: u64,
+    arch: u64,
+    arch_status: u64,
+    libc: u64,
+    libc_status: u64,
+    identity_status: u64,
+    cpu_status: u64,
+    schedulable_logical_count: u64,
+    quota: QuotaFact,
+    memory: MemoryObservation,
+    page_size_bytes: u64,
+    captured_at_unix_ms: i64
+}
+
+fn normalize_arch(tok: [byte; up_to 32]) -> (result: u64) {
+    let x86_64: [byte; up_to 32] = [120, 56, 54, 95, 54, 52];
+    let amd64: [byte; up_to 32] = [97, 109, 100, 54, 52];
+    let aarch64: [byte; up_to 32] = [97, 97, 114, 99, 104, 54, 52];
+    let arm64: [byte; up_to 32] = [97, 114, 109, 54, 52];
+    let riscv64: [byte; up_to 32] = [114, 105, 115, 99, 118, 54, 52];
+    let armv7l: [byte; up_to 32] = [97, 114, 109, 118, 55, 108];
+    let xtensa: [byte; up_to 32] = [120, 116, 101, 110, 115, 97];
+    if tok == x86_64 || tok == amd64 { return 1; }
+    if tok == aarch64 || tok == arm64 { return 2; }
+    if tok == riscv64 { return 3; }
+    if tok == armv7l { return 4; }
+    if tok == xtensa { return 6; }
+    return 0;
+}
+
+fn normalize_libc(tok: [byte; up_to 32]) -> (result: u64) {
+    let glibc: [byte; up_to 32] = [103, 108, 105, 98, 99];
+    let gnu: [byte; up_to 32] = [103, 110, 117];
+    let musl: [byte; up_to 32] = [109, 117, 115, 108];
+    let freebsd: [byte; up_to 32] = [102, 114, 101, 101, 98, 115, 100];
+    let msvc: [byte; up_to 32] = [109, 115, 118, 99];
+    let newlib: [byte; up_to 32] = [110, 101, 119, 108, 105, 98];
+    if tok == glibc || tok == gnu { return 1; }
+    if tok == musl { return 2; }
+    if tok == freebsd { return 3; }
+    if tok == msvc { return 4; }
+    if tok == newlib { return 5; }
+    return 0;
+}
+
+// Reject parent directory traversal ("..") or empty/null bytes in cgroup relative paths.
+fn cgroup_path_is_safe(path: [byte; up_to 256]) -> (result: bool) {
+    if path.len == 0 { return false; }
+    iterate i over path carrying ok: bool = true {
+        let b: byte = path[i];
+        let is_nul: bool = b == 0;
+        let prev_idx: u64 = select(i > 0, i -% 1, 0);
+        let prev_dot: bool = i > 0 && path[prev_idx] == 46;
+        let is_dotdot: bool = b == 46 && prev_dot;
+        next ok = ok && !is_nul && !is_dotdot;
+    }
+    return ok;
+}
+
+// Compute cgroup CPU quota in millicores: (quota_us * 1000) / period_us.
+// Quota < 0 or explicit unlimited flag yields `unlimited` (5), never 0.
+fn classify_cpu_quota(
+    path_safe: bool,
+    present: bool,
+    unlimited: bool,
+    quota_us: i64,
+    period_us: i64
+) -> (result: QuotaFact) {
+    if !path_safe { return QuotaFact { status: 3, millicores: 0 }; }
+    if !present { return QuotaFact { status: 4, millicores: 0 }; }
+    if unlimited || quota_us < 0 { return QuotaFact { status: 5, millicores: 0 }; }
+    if quota_us == 0 || period_us <= 0 { return QuotaFact { status: 3, millicores: 0 }; }
+    let q: u64 = quota_us as u64;
+    let p: u64 = period_us as u64;
+    let max_safe: u64 = 18446744073709551;
+    if q > max_safe { return QuotaFact { status: 3, millicores: 0 }; }
+    return QuotaFact { status: 0, millicores: (q *% 1000) / p };
+}
+
+// Classify cgroup memory limit. Large v1 sentinel (>= 9223372036854771712) is `unlimited` (5).
+fn classify_cgroup_memory_limit(
+    path_safe: bool,
+    present: bool,
+    unlimited: bool,
+    limit_bytes: u64
+) -> (result: MemoryLimitFact) {
+    if !path_safe { return MemoryLimitFact { status: 3, bytes: 0 }; }
+    if !present { return MemoryLimitFact { status: 4, bytes: 0 }; }
+    let v1_sentinel: u64 = 9223372036854771712;
+    if unlimited || limit_bytes >= v1_sentinel {
+        return MemoryLimitFact { status: 5, bytes: 0 };
+    }
+    return MemoryLimitFact { status: 0, bytes: limit_bytes };
+}
+
+// Overflow-safe KiB -> bytes conversion.
+record ByteConvertResult { ok: bool, bytes: u64 }
+
+fn kib_to_bytes(kib: u64) -> (result: ByteConvertResult) {
+    let max_kib: u64 = 18014398509481983;
+    if kib > max_kib { return ByteConvertResult { ok: false, bytes: 0 }; }
+    return ByteConvertResult { ok: true, bytes: kib *% 1024 };
+}
+
+fn evaluate_machine_snapshot(
+    raw: RawMachineSnapshot,
+    id_fact: identity.MachineIdentityFact
+) -> (result: MachineObservation) {
+    let arch: u64 = normalize_arch(raw.arch_token);
+    let arch_status: u64 = select(arch != 0, 0, 2);
+    let libc: u64 = normalize_libc(raw.libc_token);
+    let libc_status: u64 = select(libc != 0, 0, 2);
+
+    let cpu_ok: bool = raw.schedulable_cpus_ok && raw.schedulable_cpus > 0;
+    let cpu_status: u64 = select(cpu_ok, 0, 3);
+    let quota: QuotaFact = classify_cpu_quota(
+        raw.cgroup_path_safe, raw.cgroup_v2_cpu_present,
+        raw.cgroup_cpu_unlimited, raw.cgroup_cpu_quota_us, raw.cgroup_cpu_period_us
+    );
+
+    let mt: ByteConvertResult = kib_to_bytes(raw.mem_total_kib);
+    let ma: ByteConvertResult = kib_to_bytes(raw.mem_avail_kib);
+    let mt_ok: bool = raw.mem_total_kib_ok && mt.ok && mt.bytes > 0;
+    let ma_ok: bool = raw.mem_avail_kib_ok && ma.ok;
+    let cg_lim: MemoryLimitFact = classify_cgroup_memory_limit(
+        raw.cgroup_path_safe, raw.cgroup_mem_present,
+        raw.cgroup_mem_unlimited, raw.cgroup_mem_limit_bytes
+    );
+    let cg_cur_status: u64 = select(
+        !raw.cgroup_path_safe, 3,
+        select(!raw.cgroup_mem_present, 4,
+            select(raw.cgroup_mem_current_ok, 0, 3))
+    );
+
+    let mem_obs: MemoryObservation = MemoryObservation {
+        total_status: select(mt_ok, 0, 3),
+        total_bytes: select(mt_ok, mt.bytes, 0),
+        available_status: select(ma_ok, 0, 3),
+        available_bytes: select(ma_ok, ma.bytes, 0),
+        cgroup_limit_status: cg_lim.status,
+        cgroup_limit_bytes: cg_lim.bytes,
+        cgroup_current_status: cg_cur_status,
+        cgroup_current_bytes: select(cg_cur_status == 0, raw.cgroup_mem_current_bytes, 0)
+    };
+
+    let all_ok: bool = raw.os_family != 0
+        && contract.status_is_acceptable(arch_status)
+        && contract.status_is_acceptable(libc_status)
+        && contract.status_is_acceptable(id_fact.status)
+        && contract.status_is_acceptable(cpu_status)
+        && contract.status_is_acceptable(mem_obs.total_status)
+        && contract.status_is_acceptable(mem_obs.available_status)
+        && raw.page_size_bytes > 0;
+
+    return MachineObservation {
+        collection_status: select(all_ok, 0, 1),
+        os_family: raw.os_family,
+        arch: arch,
+        arch_status: arch_status,
+        libc: libc,
+        libc_status: libc_status,
+        identity_status: id_fact.status,
+        cpu_status: cpu_status,
+        schedulable_logical_count: select(cpu_ok, raw.schedulable_cpus, 0),
+        quota: quota,
+        memory: mem_obs,
+        page_size_bytes: raw.page_size_bytes,
+        captured_at_unix_ms: raw.captured_at_unix_ms
+    };
+}

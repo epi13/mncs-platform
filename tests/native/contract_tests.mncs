@@ -1,0 +1,60 @@
+mncs 0.19;
+
+module mncs.platform.tests.contract;
+
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.platform.contract.v1 as contract;
+
+test heterogeneous_profiles_and_fail_closed_matching() -> (result: TestResult) {
+    let fedora: contract.TargetProfile = contract.profile_fedora_x86_64();
+    let alpine_x64: contract.TargetProfile = contract.profile_alpine_x86_64();
+    let rpi: contract.TargetProfile = contract.profile_alpine_rpi_zero2w();
+    let freebsd: contract.TargetProfile = contract.profile_freebsd_worker04();
+    let win_cuda: contract.TargetProfile = contract.profile_windows_gpu(1);
+    let riscv: contract.TargetProfile = contract.profile_riscv64_sbc();
+    let esp32: contract.TargetProfile = contract.profile_esp32_s3();
+
+    // Alpine musl requirement matches Alpine x64 and RPi Zero 2 W, rejects Fedora (glibc)
+    let req_musl: contract.PlatformRequirement = contract.PlatformRequirement {
+        req_os: 1, req_arch: 0, req_libc: 2, req_accel: 0,
+        required_caps_mask: 15, min_ram_kib: 262144, require_qualified: false
+    };
+    let m_alp: contract.MatchDecision = contract.satisfies_requirement(alpine_x64, req_musl);
+    let m_rpi: contract.MatchDecision = contract.satisfies_requirement(rpi, req_musl);
+    let m_fed: contract.MatchDecision = contract.satisfies_requirement(fedora, req_musl);
+
+    // Requiring live hardware qualification accepts Alpine x64, refuses RPi Zero 2 W (refusal 7)
+    let req_qual: contract.PlatformRequirement = contract.PlatformRequirement { ..req_musl, require_qualified: true };
+    let m_rpi_q: contract.MatchDecision = contract.satisfies_requirement(rpi, req_qual);
+
+    // ESP32-S3 lacks machine_observation (bit 0) -> refused with code 5, missing bit 1
+    let req_obs: contract.PlatformRequirement = contract.PlatformRequirement {
+        req_os: 0, req_arch: 0, req_libc: 0, req_accel: 0,
+        required_caps_mask: 1, min_ram_kib: 0, require_qualified: false
+    };
+    let m_esp: contract.MatchDecision = contract.satisfies_requirement(esp32, req_obs);
+
+    // Unknown OS observation never satisfies a concrete OS requirement
+    let unknown_host: contract.TargetProfile = contract.TargetProfile { ..fedora, os: 0 };
+    let m_unk: contract.MatchDecision = contract.satisfies_requirement(unknown_host, req_musl);
+
+    // Windows CUDA satisfies CUDA requirement; FreeBSD and RISC-V do not
+    let req_cuda: contract.PlatformRequirement = contract.PlatformRequirement {
+        req_os: 0, req_arch: 0, req_libc: 0, req_accel: 1,
+        required_caps_mask: 2, min_ram_kib: 1048576, require_qualified: false
+    };
+    let m_win: contract.MatchDecision = contract.satisfies_requirement(win_cuda, req_cuda);
+    let m_bsd: contract.MatchDecision = contract.satisfies_requirement(freebsd, req_cuda);
+    let m_rv: contract.MatchDecision = contract.satisfies_requirement(riscv, req_cuda);
+
+    return from_assertion(equals_bool(
+        true,
+        m_alp.compatible && m_rpi.compatible && !m_fed.compatible && m_fed.refusal_code == 3
+            && !m_rpi_q.compatible && m_rpi_q.refusal_code == 7
+            && !m_esp.compatible && m_esp.refusal_code == 5 && m_esp.missing_caps_mask == 1
+            && !m_unk.compatible && m_unk.refusal_code == 1
+            && m_win.compatible && !m_bsd.compatible && !m_rv.compatible,
+        30001
+    ));
+}

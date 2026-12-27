@@ -1,0 +1,60 @@
+mncs 0.19;
+
+module mncs.platform.tests.vm_integration;
+
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.vm.types.v1 as vm_types;
+use mncs.vm.bytecode.v1 as vm_bc;
+use mncs.vm.authority.v1 as vm_auth;
+use mncs.vm.engine.v1 as vm_engine;
+use mncs.platform.contract.v1 as contract;
+use mncs.platform.provider.v1 as provider;
+
+test platform_binds_capabilities_into_native_vm() -> (result: TestResult) {
+    // 1. Alpine RPi Zero 2 W profile admits memory_sample (cap 4) and binds it to VM
+    let rpi: contract.TargetProfile = contract.profile_alpine_rpi_zero2w();
+    let reg_rpi: provider.ProviderRegistry = provider.registry_for_profile(rpi);
+    let bound: provider.VmBindingResult = provider.bind_capability_to_vm(
+        reg_rpi, 4, 1, 1, vm_types.int_value(64, false, 268435456),
+        vm_auth.cap_env_empty(), vm_auth.provider_table_empty()
+    );
+
+    // Build a 1-instruction VM guest program calling HostCall(cap=4, op=1)
+    let p0: vm_bc.VmProgram = vm_bc.program_init();
+    let bi: vm_bc.InstrDef = vm_bc.blank_instr();
+    let bb: vm_bc.BlockDef = vm_bc.blank_block();
+    let bf: vm_bc.FunctionDef = vm_bc.blank_function();
+    let i0: vm_bc.InstrDef = vm_bc.InstrDef { ..bi, opcode: 31, dst: 0, aux: 4, aux2: 1, arg_start: 0, arg_count: 0 };
+    let b0: vm_bc.BlockDef = vm_bc.BlockDef { ..bb, param_slot_start: 0, param_count: 0, instr_start: 0, instr_count: 1, term_kind: 0, term_cond: 0, term_has_value: true };
+    let f0: vm_bc.FunctionDef = vm_bc.FunctionDef { ..bf, entry_block: 0, param_count: 0, slot_count: 2, block_start: 0, block_count: 1 };
+    let prog: vm_bc.VmProgram = vm_bc.VmProgram {
+        ..p0,
+        functions: replace(p0.functions, 0, f0), function_count: 1,
+        blocks: replace(p0.blocks, 0, b0), block_count: 1,
+        instrs: replace(p0.instrs, 0, i0), instr_count: 1
+    };
+    let no_args: [vm_types.VmValue; up_to 16] = [];
+    let st0: vm_engine.VmState = vm_engine.init_state(prog, 0, no_args, vm_types.default_envelope(), bound.caps, bound.table);
+    let done: vm_engine.VmState = vm_engine.execute(prog, st0);
+
+    // 2. ESP32-S3 lacks memory_sample (cap 4) -> platform binding fails closed (refusal 1)
+    let reg_esp: provider.ProviderRegistry = provider.registry_for_profile(contract.profile_esp32_s3());
+    let denied: provider.VmBindingResult = provider.bind_capability_to_vm(
+        reg_esp, 4, 1, 1, vm_types.int_value(64, false, 0),
+        vm_auth.cap_env_empty(), vm_auth.provider_table_empty()
+    );
+
+    // 3. End-to-end observe_and_admit on Alpine x86-64 (kind 2)
+    let adm: provider.AdmissionSummary = provider.observe_and_admit(2, 15, 524288, 262144, 4096, 1735200000000000000, 1000, 1250);
+
+    return from_assertion(equals_bool(
+        true,
+        bound.ok && done.halted && done.outcome.kind == 0 && done.returned.scalar == 268435456
+            && done.usage.effects == 1 && done.effects.entries[0].authorized
+            && !denied.ok && denied.refusal_code == 1
+            && adm.compatible && adm.collection_status == 0 && adm.clock_status == 0
+            && adm.available_bytes == 268435456 && adm.bound_capabilities == 2,
+        30301
+    ));
+}

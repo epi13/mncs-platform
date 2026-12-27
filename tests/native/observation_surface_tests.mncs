@@ -1,0 +1,87 @@
+mncs 0.19;
+
+module mncs.platform.tests.observation_surface;
+
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.platform.identity.v1 as identity;
+use mncs.platform.observation.v1 as obs;
+use mncs.platform.surface.v1 as surface;
+
+test machine_observation_and_cgroup_invariants() -> (result: TestResult) {
+    // 1. Cgroup path safety rejects ".." traversal
+    let safe: bool = obs.cgroup_path_is_safe([47, 115, 121, 115, 47, 102, 115, 47, 99, 103, 114, 111, 117, 112]);
+    let unsafe_p: bool = obs.cgroup_path_is_safe([47, 115, 121, 115, 47, 46, 46, 47, 101, 116, 99]);
+
+    // 2. CPU quota: 50000 / 100000 = 500 millicores; -1 = unlimited (5)
+    let q_obs: obs.QuotaFact = obs.classify_cpu_quota(true, true, false, 50000, 100000);
+    let q_unl: obs.QuotaFact = obs.classify_cpu_quota(true, true, false, -1, 100000);
+
+    // 3. Cgroup v1 memory sentinel -> unlimited (5), never zero
+    let m_unl: obs.MemoryLimitFact = obs.classify_cgroup_memory_limit(true, true, false, 9223372036854771712);
+    let m_obs: obs.MemoryLimitFact = obs.classify_cgroup_memory_limit(true, true, false, 536870912);
+
+    // 4. Full snapshot evaluation (complete vs unknown libc -> partial)
+    let id_ok: identity.MachineIdentityFact = identity.classify_configured_id([114, 112, 105, 45, 48, 49]);
+    let snap: obs.RawMachineSnapshot = obs.RawMachineSnapshot {
+        os_family: 1, arch_token: [97, 97, 114, 99, 104, 54, 52],
+        libc_token: [109, 117, 115, 108],
+        schedulable_cpus_ok: true, schedulable_cpus: 4,
+        cgroup_path_safe: true, cgroup_v2_cpu_present: true,
+        cgroup_cpu_unlimited: false, cgroup_cpu_quota_us: 200000, cgroup_cpu_period_us: 100000,
+        mem_total_kib_ok: true, mem_total_kib: 524288,
+        mem_avail_kib_ok: true, mem_avail_kib: 262144,
+        cgroup_mem_present: true, cgroup_mem_unlimited: false, cgroup_mem_limit_bytes: 536870912,
+        cgroup_mem_current_ok: true, cgroup_mem_current_bytes: 134217728,
+        page_size_bytes: 4096, captured_at_unix_ms: 1735200000000
+    };
+    let r_full: obs.MachineObservation = obs.evaluate_machine_snapshot(snap, id_ok);
+    let r_unk_libc: obs.MachineObservation = obs.evaluate_machine_snapshot(
+        obs.RawMachineSnapshot { ..snap, libc_token: [117, 110, 107] },
+        id_ok
+    );
+
+    return from_assertion(equals_bool(
+        true,
+        safe && !unsafe_p
+            && q_obs.status == 0 && q_obs.millicores == 500
+            && q_unl.status == 5
+            && m_unl.status == 5 && m_obs.status == 0 && m_obs.bytes == 536870912
+            && r_full.collection_status == 0 && r_full.arch == 2 && r_full.libc == 2
+            && r_full.memory.available_bytes == 268435456 && r_full.quota.millicores == 2000
+            && r_unk_libc.collection_status == 1 && r_unk_libc.libc_status == 2,
+        30201
+    ));
+}
+
+test surface_frame_timing_display_list_and_checkpoints() -> (result: TestResult) {
+    // Interactive delta clamped at 100 ms; replay preserves 250 ms
+    let d_live: u64 = surface.bound_frame_delta_ms(250, false);
+    let d_rep: u64 = surface.bound_frame_delta_ms(250, true);
+
+    // Display list bounds
+    let dl_ok: surface.DisplayListDecision = surface.validate_display_list(1024, true);
+    let dl_over: surface.DisplayListDecision = surface.validate_display_list(4097, true);
+    let dl_unterm: surface.DisplayListDecision = surface.validate_display_list(10, false);
+
+    // Checkpoint word validation & legacy 1-word upgrade
+    let ck_new: surface.CheckpointDecision = surface.validate_checkpoint_file(false, 0, false, 8, 0);
+    let ck_leg: surface.CheckpointDecision = surface.validate_checkpoint_file(true, 8, false, 8, 0);
+    let ck_bad: surface.CheckpointDecision = surface.validate_checkpoint_file(true, 12, false, 8, 0);
+    let ck_dated_ok: surface.CheckpointDecision = surface.validate_checkpoint_file(true, 8, true, 1, 0);
+    let ck_dated_bad: surface.CheckpointDecision = surface.validate_checkpoint_file(true, 16, true, 1, 0);
+
+    // Retained tree bounds
+    let tr_ok: bool = surface.validate_retained_tree(65536, 16, false);
+    let tr_view: bool = surface.validate_retained_tree(1024, 2, true);
+
+    return from_assertion(equals_bool(
+        true,
+        d_live == 100 && d_rep == 250
+            && dl_ok.valid && !dl_over.valid && dl_over.reason == 1 && !dl_unterm.valid && dl_unterm.reason == 2
+            && ck_new.accepted && ck_leg.accepted && !ck_bad.accepted && ck_bad.reason == 3
+            && ck_dated_ok.accepted && !ck_dated_bad.accepted
+            && tr_ok && !tr_view,
+        30202
+    ));
+}

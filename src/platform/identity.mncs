@@ -1,0 +1,168 @@
+mncs 0.19;
+
+// Canonical MNCS-native machine identity contract (`mncs-platform.machine-identity-value/1`).
+//
+// Replaces `src/mncs_platform/machine_identity.py` and supersedes
+// `programs/mncs/platform/machine_identity_core.mncs`.
+//
+// Semantics:
+// - Explicit configured instance ID: non-empty ASCII (1..128 bytes, printable
+//   non-whitespace) -> status `configured` (1), source `explicit-instance-id` (1).
+// - Observed raw machine-id: exactly 32 hex digits (+ optional trailing LF),
+//   normalized lowercase, hashed via `mncs.std.sha256.v1`, first 128 bits
+//   formatted as 32 lowercase hex characters -> status `observed` (0),
+//   source `machine-id-sha256-128` (2). Raw machine ID is never emitted.
+// - Missing or all-zero machine-id -> status `unknown` (2).
+// - Malformed, oversized, symlinked, or unreadable input -> status `unavailable` (3).
+module mncs.platform.identity.v1;
+
+use mncs.std.sha256.v1 as sha256;
+use mncs.std.json_emit.v1 as json;
+
+record HexByte { value: byte, valid: bool }
+record IdentityScan { bytes: [byte; 32], valid: bool, uninitialized: bool }
+
+record MachineIdentityFact {
+    // status: 0=observed, 1=configured, 2=unknown, 3=unavailable
+    status: u64,
+    // source: 0=none, 1=explicit-instance-id, 2=machine-id-sha256-128
+    source: u64,
+    value: [byte; 64],
+    value_len: u64,
+    // reason: 0=ok, 1=missing, 2=uninitialized, 3=malformed, 4=oversized, 5=non_regular_or_symlink
+    reason: u64
+}
+
+fn decode_hex(value: byte) -> (result: HexByte) {
+    if value >= 48 && value <= 57 { return HexByte { value: value, valid: true }; }
+    if value >= 97 && value <= 102 { return HexByte { value: value, valid: true }; }
+    if value >= 65 && value <= 70 {
+        return HexByte { value: (value as u64 +% 32) as byte, valid: true };
+    }
+    return HexByte { value: value, valid: false };
+}
+
+fn hex_glyph(nibble: u64) -> (result: byte) {
+    return select(nibble < 10, (nibble +% 48) as byte, (nibble +% 87) as byte);
+}
+
+fn fingerprint_128_hex(digest: [byte; 32]) -> (result: [byte; 64]) {
+    let seed: [byte; 64] = [0; 64];
+    iterate i up_to 32 carrying out: [byte; 64] = seed {
+        let src_val: u64 = digest[i / 2] as u64;
+        let nibble: u64 = select(i % 2 == 0, (src_val >> 4) & 15, src_val & 15);
+        next out = replace(out, i, hex_glyph(nibble));
+    }
+    return out;
+}
+
+fn classify_configured_id(raw: [byte; up_to 256]) -> (result: MachineIdentityFact) {
+    let empty: [byte; 64] = [0; 64];
+    if raw.len == 0 {
+        return MachineIdentityFact { status: 3, source: 0, value: empty, value_len: 0, reason: 3 };
+    }
+    if raw.len > 64 {
+        return MachineIdentityFact { status: 3, source: 0, value: empty, value_len: 0, reason: 4 };
+    }
+    iterate i over raw carrying ok: bool = true {
+        let b: u64 = raw[i] as u64;
+        // Printable non-whitespace ASCII (0x21..=0x7E)
+        next ok = ok && b >= 33 && b <= 126;
+    }
+    if !ok {
+        return MachineIdentityFact { status: 3, source: 0, value: empty, value_len: 0, reason: 3 };
+    }
+    iterate j up_to 64 carrying out1: [byte; 64] = empty {
+        if j >= raw.len {
+            return MachineIdentityFact { status: 1, source: 1, value: out1, value_len: raw.len, reason: 0 };
+        }
+        next out1 = replace(out1, j, raw[j]);
+    }
+    return MachineIdentityFact { status: 1, source: 1, value: out1, value_len: raw.len, reason: 0 };
+}
+
+// Classify raw machine-id file bytes with explicit file-kind provenance.
+// file_present: false if missing; is_regular_non_symlink: false if symlink/dir/special.
+fn classify_machine_id(
+    raw: [byte; up_to 1024],
+    file_present: bool,
+    is_regular_non_symlink: bool
+) -> (result: MachineIdentityFact) {
+    let empty: [byte; 64] = [0; 64];
+    if !file_present {
+        return MachineIdentityFact { status: 2, source: 0, value: empty, value_len: 0, reason: 1 };
+    }
+    if !is_regular_non_symlink {
+        return MachineIdentityFact { status: 3, source: 0, value: empty, value_len: 0, reason: 5 };
+    }
+    if raw.len > 33 {
+        return MachineIdentityFact { status: 3, source: 0, value: empty, value_len: 0, reason: 4 };
+    }
+    let last_idx: u64 = select(raw.len == 33, 32, 0);
+    let len_ok: bool = raw.len == 32 || (raw.len == 33 && raw[last_idx] == 10);
+    if !len_ok {
+        return MachineIdentityFact { status: 3, source: 0, value: empty, value_len: 0, reason: 3 };
+    }
+    let zero32: [byte; 32] = [0; 32];
+    let seed: IdentityScan = IdentityScan { bytes: zero32, valid: true, uninitialized: true };
+    iterate i up_to 32 carrying scan: IdentityScan = seed {
+        let dec: HexByte = decode_hex(raw[i]);
+        next scan = IdentityScan {
+            bytes: replace(scan.bytes, i, dec.value),
+            valid: scan.valid && dec.valid,
+            uninitialized: scan.uninitialized && dec.value == 48
+        };
+    }
+    if !scan.valid {
+        return MachineIdentityFact { status: 3, source: 0, value: empty, value_len: 0, reason: 3 };
+    }
+    if scan.uninitialized {
+        return MachineIdentityFact { status: 2, source: 0, value: empty, value_len: 0, reason: 2 };
+    }
+    let digest: [byte; 32] = sha256.digest_standard(scan.bytes);
+    let fp: [byte; 64] = fingerprint_128_hex(digest);
+    return MachineIdentityFact {
+        status: 0,
+        source: 2,
+        value: fp,
+        value_len: 32,
+        reason: 0
+    };
+}
+
+fn finish_json_obj(w: json.Writer) -> (result: [byte; up_to 256]) {
+    let closed: json.Writer = json.end_object(w);
+    let em: json.Emitted = json.finish(closed);
+    if em.ok && em.closed && em.len <= 256 {
+        return closed.buf[0..em.len];
+    }
+    return [];
+}
+
+// Emit canonical `{"status":"...","value":"..."|null}` JSON bytes.
+fn emit_identity_json(fact: MachineIdentityFact) -> (result: [byte; up_to 256]) {
+    let w0: json.Writer = json.begin_object(json.open());
+    let status_k: [byte; 6] = [115, 116, 97, 116, 117, 115];
+    let w1: json.Writer = json.key<6>(w0, status_k, 6);
+    let s_obs: [byte; 11] = [111, 98, 115, 101, 114, 118, 101, 100, 0, 0, 0];
+    let s_cfg: [byte; 11] = [99, 111, 110, 102, 105, 103, 117, 114, 101, 100, 0];
+    let s_unk: [byte; 11] = [117, 110, 107, 110, 111, 119, 110, 0, 0, 0, 0];
+    let s_una: [byte; 11] = [117, 110, 97, 118, 97, 105, 108, 97, 98, 108, 101];
+    let st_buf: [byte; 11] = select(
+        fact.status == 0, s_obs,
+        select(fact.status == 1, s_cfg,
+            select(fact.status == 2, s_unk, s_una))
+    );
+    let st_len: u64 = select(
+        fact.status == 0, 8,
+        select(fact.status == 1, 10,
+            select(fact.status == 2, 7, 11))
+    );
+    let w2: json.Writer = json.str_value(w1, st_buf, st_len);
+    let val_k: [byte; 5] = [118, 97, 108, 117, 101];
+    let w3: json.Writer = json.key<5>(w2, val_k, 5);
+    if fact.status == 0 || fact.status == 1 {
+        return finish_json_obj(json.str_value(w3, fact.value, fact.value_len));
+    }
+    return finish_json_obj(json.null_value(w3));
+}

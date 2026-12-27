@@ -1,0 +1,78 @@
+{
+  "schema_version": "mncs.platform.native-convergence-evidence/1",
+  "generation": "gen-10",
+  "date": "2026-12-26",
+  "repository": "mncs-platform",
+  "baseline_commit": "ed0b0f5",
+  "vm_dependency_commit": "0fd248a",
+  "baseline": {
+    "host_source_files": 14,
+    "host_source_lines": 3113,
+    "host_languages": ["python", "c", "shell", "jq"],
+    "native_mncs_files": 3,
+    "native_mncs_lines": 196,
+    "pytest_baseline": {
+      "passed": 40,
+      "failed": 5,
+      "note": "5 failures due to retired Stage-0 MNCS_BIN CLI"
+    }
+  },
+  "converted": {
+    "host_source_files": 0,
+    "host_source_lines": 0,
+    "host_languages": [],
+    "native_implementation_modules": [
+      "src/platform/contract.mncs",
+      "src/platform/identity.mncs",
+      "src/platform/clock.mncs",
+      "src/platform/observation.mncs",
+      "src/platform/surface.mncs",
+      "src/platform/provider.mncs",
+      "programs/mncs/platform/machine_identity_core.mncs",
+      "programs/platform-machine-identity.mncs",
+      "programs/platform-machine-identity-filesystem.mncs"
+    ],
+    "native_test_suites": [
+      "tests/native/contract_tests.mncs",
+      "tests/native/identity_clock_tests.mncs",
+      "tests/native/observation_surface_tests.mncs",
+      "tests/native/vm_integration_tests.mncs"
+    ]
+  },
+  "bootstrap_and_runtime_measurements": {
+    "compiler": "mncs-compiler Gen-10 stage3.elf",
+    "entry_target": "mncs:0.2:function:mncs.platform.provider.v1::observe_and_admit",
+    "vm_artifact_id": "sha256:41acbef4a2e0ef2cec4aca3a9aad14426aa1deaf19f12728ab21d83321ddf004",
+    "compile_to_vm_artifact_seconds": 2.031,
+    "c11_and_gcc_o2_seconds": 1.012,
+    "standalone_elf_bytes": 22032,
+    "peak_rss_kib": 2088,
+    "ms_per_call": 0.51,
+    "throughput_calls_per_second": 1976.3
+  },
+  "heterogeneous_target_coverage": {
+    "hardware_qualified": ["fedora-x86_64", "mncs-alpine-x86_64"],
+    "architecturally_modeled_unqualified_on_physical_hw": [
+      "mncs-alpine-rpi-zero2w-aarch64",
+      "freebsd-worker04-x86_64",
+      "windows-x86_64-cuda-rocm",
+      "riscv64-sbc",
+      "esp32-s3-xtensa"
+    ]
+  },
+  "external_capability_boundary": {
+    "platform_owned_native_mncs": [
+      "platform-neutral capability contracts, status model, and fail-closed target matching",
+      "machine-identity-value/1 classification and SHA-256-128 fingerprinting",
+      "clock-observation/1 wall/monotonic separation and non-decreasing bracket enforcement",
+      "machine-observation/1 arch/libc normalization, cgroup v1/v2 quota/limit classification, and path safety",
+      "surface/display-list/frame-delta/checkpoint framing bounds",
+      "provider registry and direct CapabilityEnv/ProviderTable binding into pure-MNCS mncs-vm"
+    ],
+    "replaceable_external_host_capabilities": [
+      "OS kernel syscalls (clock_gettime, sysconf, /proc & /sys reads, process/socket/file descriptors)",
+      "OS display/audio/input backends (SDL3, Wayland, Win32, headless replay)",
+      "transitional machine-code emission via mncs-compiler C11 target"
+    ]
+  }
+}

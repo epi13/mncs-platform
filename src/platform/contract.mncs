@@ -1,0 +1,193 @@
+mncs 0.19;
+
+// Canonical MNCS-native platform contract vocabulary, status model, and
+// heterogeneous target profiles.
+//
+// Governing principle: MNCS defines the capabilities it requires. Platform
+// providers fulfill those capabilities; unknown observations are never
+// wildcards, and architectural support is distinct from live qualification.
+module mncs.platform.contract.v1;
+
+// Fact observation status codes (shared across all platform contracts):
+// 0 = observed
+// 1 = configured
+// 2 = unknown
+// 3 = unavailable
+// 4 = unsupported
+// 5 = unlimited
+// 6 = denied
+// 7 = malformed
+
+// Collection status codes:
+// 0 = complete
+// 1 = partial
+// 2 = refused
+
+// OS family codes:
+// 0 = Unknown, 1 = Linux, 2 = FreeBSD, 3 = Windows, 4 = MacOs, 5 = BareMetal
+
+// Architecture codes:
+// 0 = Unknown, 1 = X86_64, 2 = Aarch64, 3 = Riscv64, 4 = Arm32, 5 = Riscv32, 6 = Xtensa
+
+// Runtime libc / ABI codes:
+// 0 = Unknown, 1 = Gnu, 2 = Musl, 3 = FreeBsdLibc, 4 = WinCrt, 5 = Newlib, 6 = None
+
+// Accelerator codes:
+// 0 = None, 1 = Cuda, 2 = Rocm, 3 = Vulkan, 4 = Metal, 5 = Npu, 6 = Unknown
+
+// Capability bitmask flags (11 canonical families):
+// bit 0  (1)    = machine_observation/1
+// bit 1  (2)    = clock_observation/1
+// bit 2  (4)    = machine_identity/1
+// bit 3  (8)    = memory_sample/1
+// bit 4  (16)   = execution_lifecycle/1
+// bit 5  (32)   = memory_region/1
+// bit 6  (64)   = durable_storage/1
+// bit 7  (128)  = network_transport/1
+// bit 8  (256)  = device_access/1
+// bit 9  (512)  = surface_display_audio/1
+// bit 10 (1024) = virtualization/1
+
+record TargetProfile {
+    os: u64,
+    arch: u64,
+    libc: u64,
+    accel: u64,
+    pointer_bits: u64,
+    little_endian: bool,
+    page_size_bytes: u64,
+    min_ram_kib: u64,
+    capability_mask: u64,
+    hardware_qualified: bool
+}
+
+record PlatformRequirement {
+    // 0 = Any (wildcard allowed only in requirements, never in observations)
+    req_os: u64,
+    req_arch: u64,
+    req_libc: u64,
+    req_accel: u64,
+    required_caps_mask: u64,
+    min_ram_kib: u64,
+    require_qualified: bool
+}
+
+record MatchDecision {
+    compatible: bool,
+    // 0 = ok, 1 = os_mismatch, 2 = arch_mismatch, 3 = libc_mismatch,
+    // 4 = accel_mismatch, 5 = missing_capability, 6 = insufficient_ram,
+    // 7 = unqualified_hardware
+    refusal_code: u64,
+    missing_caps_mask: u64
+}
+
+fn status_is_acceptable(status: u64) -> (result: bool) {
+    return status == 0 || status == 1 || status == 5;
+}
+
+fn has_capability(profile: TargetProfile, cap_bit: u64) -> (result: bool) {
+    return (profile.capability_mask & cap_bit) == cap_bit;
+}
+
+// Fail-closed requirement matching: Unknown observations satisfy no concrete requirement.
+fn satisfies_requirement(profile: TargetProfile, req: PlatformRequirement) -> (result: MatchDecision) {
+    if req.req_os != 0 && (profile.os == 0 || profile.os != req.req_os) {
+        return MatchDecision { compatible: false, refusal_code: 1, missing_caps_mask: 0 };
+    }
+    if req.req_arch != 0 && (profile.arch == 0 || profile.arch != req.req_arch) {
+        return MatchDecision { compatible: false, refusal_code: 2, missing_caps_mask: 0 };
+    }
+    if req.req_libc != 0 && (profile.libc == 0 || profile.libc != req.req_libc) {
+        return MatchDecision { compatible: false, refusal_code: 3, missing_caps_mask: 0 };
+    }
+    if req.req_accel != 0 && (profile.accel == 0 || profile.accel == 6 || profile.accel != req.req_accel) {
+        return MatchDecision { compatible: false, refusal_code: 4, missing_caps_mask: 0 };
+    }
+    let missing: u64 = req.required_caps_mask & (req.required_caps_mask ^ (profile.capability_mask & req.required_caps_mask));
+    if missing != 0 {
+        return MatchDecision { compatible: false, refusal_code: 5, missing_caps_mask: missing };
+    }
+    if profile.min_ram_kib < req.min_ram_kib {
+        return MatchDecision { compatible: false, refusal_code: 6, missing_caps_mask: 0 };
+    }
+    if req.require_qualified && !profile.hardware_qualified {
+        return MatchDecision { compatible: false, refusal_code: 7, missing_caps_mask: 0 };
+    }
+    return MatchDecision { compatible: true, refusal_code: 0, missing_caps_mask: 0 };
+}
+
+// Canonical MNCS testbed profiles (honest about hardware qualification state).
+
+fn profile_fedora_x86_64() -> (result: TargetProfile) {
+    return TargetProfile {
+        os: 1, arch: 1, libc: 1, accel: 0,
+        pointer_bits: 64, little_endian: true, page_size_bytes: 4096,
+        min_ram_kib: 4194304,
+        capability_mask: 2047,
+        hardware_qualified: true
+    };
+}
+
+fn profile_alpine_x86_64() -> (result: TargetProfile) {
+    return TargetProfile {
+        os: 1, arch: 1, libc: 2, accel: 0,
+        pointer_bits: 64, little_endian: true, page_size_bytes: 4096,
+        min_ram_kib: 262144,
+        capability_mask: 511,
+        hardware_qualified: true
+    };
+}
+
+fn profile_alpine_rpi_zero2w() -> (result: TargetProfile) {
+    // Raspberry Pi Zero 2 W: AArch64 Alpine musl, 512 MiB RAM, constrained surface.
+    return TargetProfile {
+        os: 1, arch: 2, libc: 2, accel: 0,
+        pointer_bits: 64, little_endian: true, page_size_bytes: 4096,
+        min_ram_kib: 524288,
+        capability_mask: 511,
+        hardware_qualified: false
+    };
+}
+
+fn profile_freebsd_worker04() -> (result: TargetProfile) {
+    return TargetProfile {
+        os: 2, arch: 1, libc: 3, accel: 0,
+        pointer_bits: 64, little_endian: true, page_size_bytes: 4096,
+        min_ram_kib: 2097152,
+        capability_mask: 503,
+        hardware_qualified: false
+    };
+}
+
+fn profile_windows_gpu(accel_code: u64) -> (result: TargetProfile) {
+    // Windows x86-64 with NVIDIA (CUDA=1) or AMD (ROCm/Vulkan=2/3) accelerator.
+    return TargetProfile {
+        os: 3, arch: 1, libc: 4, accel: accel_code,
+        pointer_bits: 64, little_endian: true, page_size_bytes: 4096,
+        min_ram_kib: 8388608,
+        capability_mask: 1015,
+        hardware_qualified: false
+    };
+}
+
+fn profile_riscv64_sbc() -> (result: TargetProfile) {
+    return TargetProfile {
+        os: 1, arch: 3, libc: 2, accel: 0,
+        pointer_bits: 64, little_endian: true, page_size_bytes: 4096,
+        min_ram_kib: 1048576,
+        capability_mask: 511,
+        hardware_qualified: false
+    };
+}
+
+fn profile_esp32_s3() -> (result: TargetProfile) {
+    // ESP32-S3: bare-metal Xtensa 32-bit, 512 KiB SRAM, minimal capability set
+    // (clock + memory_region + device_access; no virtualization or procfs).
+    return TargetProfile {
+        os: 5, arch: 6, libc: 5, accel: 0,
+        pointer_bits: 32, little_endian: true, page_size_bytes: 4096,
+        min_ram_kib: 512,
+        capability_mask: 290,
+        hardware_qualified: false
+    };
+}

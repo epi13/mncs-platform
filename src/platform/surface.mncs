@@ -1,0 +1,92 @@
+mncs 0.19;
+
+// Canonical MNCS-native surface, display-list, frame-timing, and checkpoint
+// framing policy.
+//
+// Captures the platform-neutral semantics previously embedded in
+// `providers/sdl3/surface.c` and `providers/sdl3/layout.jq`:
+// - Display list bounds (<= 4096 commands, terminating at End or Exit).
+// - Interactive frame delta clamping (<= 100 ms); replay preserves explicit delta.
+// - Checkpoint/profile word framing (1..128 signed 64-bit words, dated word
+//   index -1, live UTC transition control index -2, fail-closed size validation).
+// - Retained state tree bounds (<= 1 MiB, <= 64 nesting levels).
+//
+// Concrete OS window/audio output (SDL3, Wayland, Win32, headless replay) is
+// a replaceable external platform capability, not maintained source here.
+module mncs.platform.surface.v1;
+
+record SurfaceConfig {
+    width: u64,
+    height: u64,
+    fullscreen: bool,
+    cursor_visible: bool,
+    replay_mode: bool
+}
+
+record CheckpointDecision {
+    accepted: bool,
+    // 0=ok, 1=invalid_word_count, 2=oversized_file, 3=unaligned_bytes, 4=width_mismatch
+    reason: u64,
+    output_words: u64
+}
+
+record DisplayListDecision {
+    valid: bool,
+    // 0=ok, 1=exceeds_4096, 2=missing_terminator
+    reason: u64,
+    command_count: u64
+}
+
+// Clamp live interactive frame deltas to 100 ms; replay preserves explicit timing.
+fn bound_frame_delta_ms(raw_delta_ms: u64, replay_mode: bool) -> (result: u64) {
+    if replay_mode { return raw_delta_ms; }
+    return select(raw_delta_ms <= 100, raw_delta_ms, 100);
+}
+
+// Validate display-list command count and explicit End/Exit termination.
+fn validate_display_list(command_count: u64, has_terminator: bool) -> (result: DisplayListDecision) {
+    if command_count > 4096 {
+        return DisplayListDecision { valid: false, reason: 1, command_count: command_count };
+    }
+    if !has_terminator {
+        return DisplayListDecision { valid: false, reason: 2, command_count: command_count };
+    }
+    return DisplayListDecision { valid: true, reason: 0, command_count: command_count };
+}
+
+// Validate checkpoint file size against declared profile word width (1..128 words,
+// or 1 word for dated checkpoints) and optional prior legacy word count.
+fn validate_checkpoint_file(
+    file_exists: bool,
+    file_bytes: u64,
+    dated: bool,
+    current_words: u64,
+    previous_words: u64
+) -> (result: CheckpointDecision) {
+    let max_words: u64 = select(dated, 1, 128);
+    if current_words == 0 || current_words > max_words {
+        return CheckpointDecision { accepted: false, reason: 1, output_words: 0 };
+    }
+    if !file_exists {
+        return CheckpointDecision { accepted: true, reason: 0, output_words: current_words };
+    }
+    if file_bytes > max_words *% 8 {
+        return CheckpointDecision { accepted: false, reason: 2, output_words: 0 };
+    }
+    if file_bytes % 8 != 0 {
+        return CheckpointDecision { accepted: false, reason: 3, output_words: 0 };
+    }
+    let observed_words: u64 = file_bytes / 8;
+    let matches_curr: bool = observed_words == current_words;
+    let matches_single: bool = !dated && observed_words == 1;
+    let matches_prev: bool = !dated && previous_words > 0 && observed_words == previous_words;
+    if matches_curr || matches_single || matches_prev {
+        return CheckpointDecision { accepted: true, reason: 0, output_words: current_words };
+    }
+    return CheckpointDecision { accepted: false, reason: 4, output_words: 0 };
+}
+
+// Validate retained application state tree bounds (<= 1 MiB, <= 64 levels, no views).
+fn validate_retained_tree(tree_bytes: u64, nesting_depth: u64, contains_view: bool) -> (result: bool) {
+    return !contains_view && tree_bytes <= 1048576 && nesting_depth <= 64;
+}
