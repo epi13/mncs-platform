@@ -113,6 +113,7 @@ A native MNCS object store need not adopt filesystem paths as its authoritative 
 - [Architecture and integration boundaries](docs/architecture.md)
 - [Capability contract design](docs/capability-contracts.md)
 - [Machine observation contract and Linux provider](docs/machine-observation.md)
+- [Experimental Linux memory sample transport](docs/linux-memory-sample.md)
 - [Native machine identity application](docs/machine-identity.md)
 - [Clock observation contract and Linux provider](docs/clock-observation.md)
 - [Portability and verification strategy](docs/portability.md)
