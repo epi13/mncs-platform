@@ -37,3 +37,8 @@ observations and retained bytes. Invalid commands, unreadable textures,
 invalid frame budgets or runtime failures terminate with an error. Audio
 device initialization failure permits silent execution. An empty event file
 must fail. The consumer has a deterministic native-check target.
+
+Texture commands consume the low byte of the color field as opacity and
+the signed value field as clockwise millidegrees. Rotation uses the bottom
+center of the destination rectangle. Every draw resets texture alpha,
+including ordinary full-opacity sprites sharing a cached atlas.

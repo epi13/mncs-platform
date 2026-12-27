@@ -104,7 +104,9 @@ static bool dispatch(int64_t address,bool *running) {
             SDL_SetTextureScaleMode(textures[id],SDL_SCALEMODE_NEAREST);
         }
         SDL_FRect src={p[6].n,p[7].n,fabs((double)p[5].n),p[4].n};
-        if(!SDL_RenderTextureRotated(renderer,textures[id],src.w?&src:NULL,&dst,0,NULL,
+        SDL_FPoint pivot={dst.w*0.5f,dst.h};
+        if(!SDL_SetTextureAlphaMod(textures[id],ink.a))fail("texture opacity");
+        if(!SDL_RenderTextureRotated(renderer,textures[id],src.w?&src:NULL,&dst,p[8].i/1000.0,&pivot,
                                      p[5].n<0?SDL_FLIP_HORIZONTAL:SDL_FLIP_NONE))fail("texture");
     } else if(kind==4||kind==5) {
         char digits[32];
