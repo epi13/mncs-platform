@@ -42,3 +42,14 @@ Texture commands consume the low byte of the color field as opacity and
 the signed value field as clockwise millidegrees. Rotation uses the bottom
 center of the destination rectangle. Every draw resets texture alpha,
 including ordinary full-opacity sprites sharing a cached atlas.
+
+Sound commands use sx as the channel and value as gain in millionths plus
+one. A zero value keeps the original full-volume one-shot convention.
+Channel 0 restarts a one-shot. Channels 1 through 15 maintain continuous
+playback while requested every frame, replacing their source on ID change.
+A gain of zero releases the channel. The provider queues another copy of
+the Ogg when 64 KiB or less remains. Long stalls can interrupt playback.
+
+An optional scratch directory following the replay BMP enables a separate
+replay-checkpoint.bin for storage tests. It never selects the live profile.
+Without this argument replay remains stateless.

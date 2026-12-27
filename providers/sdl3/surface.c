@@ -63,23 +63,42 @@ static char *resources[N];
 static SDL_Texture *textures[N];
 static SDL_AudioStream *streams[N];
 static bool sound;
-static void play(int id) {
+// Loops own a stream per channel, independent of single-shot resources.
+enum { CHANNELS=16 };
+static int playing[CHANNELS];
+static SDL_AudioStream *loops[CHANNELS];
+static void play(int id,int channel,int64_t value) {
     if(!sound)return;
+    if(channel<0 || channel>=CHANNELS || value<0 || value>1000001)fail("audio command");
+    float gain=value?(float)(value-1)/1000000.0f:1.0f;
+    SDL_AudioStream **slot=channel?&loops[channel]:&streams[id];
+    if(channel && *slot && (playing[channel]!=id || gain==0)) {
+        SDL_DestroyAudioStream(*slot);
+        *slot=NULL;
+    }
+    if(!gain)return;
+    if(channel && *slot) {
+        if(!SDL_SetAudioStreamGain(*slot,gain))fail("loop gain");
+        int queued=SDL_GetAudioStreamQueued(*slot);
+        if(queued<0)fail("loop queue");
+        if(queued>65536)return;
+    }
     SF_INFO info={0};
     SNDFILE *f=sf_open(resources[id],SFM_READ,&info);
     if(!f || info.channels<1 || info.channels>2 || info.frames<1 || info.frames>48000*180)
         fail("invalid audio resource");
     SDL_AudioSpec spec={SDL_AUDIO_F32,info.channels,info.samplerate};
-    if(!streams[id])streams[id]=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&spec,NULL,NULL);
-    if(!streams[id])fail("open audio");
-    SDL_ClearAudioStream(streams[id]);
+    if(!*slot)*slot=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&spec,NULL,NULL);
+    if(!*slot || !SDL_SetAudioStreamGain(*slot,gain))fail("open audio");
+    if(channel)playing[channel]=id;
+    else SDL_ClearAudioStream(*slot);
     float block[8192];
     sf_count_t frames;
     while((frames=sf_readf_float(f,block,4096))>0)
-        if(!SDL_PutAudioStreamData(streams[id],block,(int)frames*info.channels*sizeof(float)))fail("queue audio");
+        if(!SDL_PutAudioStreamData(*slot,block,(int)frames*info.channels*sizeof(float)))fail("queue audio");
     sf_close(f);
-    SDL_FlushAudioStream(streams[id]);
-    SDL_ResumeAudioStreamDevice(streams[id]);
+    if(!channel)SDL_FlushAudioStream(*slot);
+    if(!SDL_ResumeAudioStreamDevice(*slot))fail("resume audio");
 }
 typedef union {double d; int64_t i; int32_t n;} Slot;
 static bool dispatch(int64_t address,bool *running) {
@@ -119,7 +138,7 @@ static bool dispatch(int64_t address,bool *running) {
         dst.w=s->w;dst.h=s->h;
         if(!t||!SDL_RenderTexture(renderer,t,NULL,&dst))fail("text");
         SDL_DestroyTexture(t);SDL_DestroySurface(s);
-    } else if(kind==6)play(id);
+    } else if(kind==6)play(id,p[6].n,p[8].i);
     else fail("unsupported primitive");
     return true;
 }
@@ -159,8 +178,8 @@ int main(int argc,char **argv) {
         const char *base=SDL_GetBasePath();
         if(!base || chdir(base))fail("application directory");
     }
-    if(argc!=1 && argc!=2 && argc!=4){fprintf(stderr,"usage: %s resources [events output.bmp]\n",argv[0]);return 2;}
-    bool replay=argc==4;
+    if(argc!=1 && argc!=2 && argc!=4 && argc!=5){fprintf(stderr,"usage: %s resources [events output.bmp [scratch-directory]]\n",argv[0]);return 2;}
+    bool replay=argc>=4;
     FILE *in=replay?fopen(argv[2],"r"):NULL;
     if(replay&&!in)fail("open events");
     FILE *list=fopen(argc==1?"resources.txt":argv[1],"r");
@@ -191,6 +210,10 @@ int main(int argc,char **argv) {
         char *base=SDL_GetPrefPath("MNCS",title);
         if(!base||snprintf(path,sizeof path,"%scheckpoint-v1.bin",base)>=(int)sizeof path)fail("preference path");
         SDL_free(base);
+        storage=path;
+    }
+    if(argc==5) {
+        if(!argv[4][0] || snprintf(path,sizeof path,"%s/replay-checkpoint.bin",argv[4])>=(int)sizeof path)fail("scratch directory");
         storage=path;
     }
     int64_t saved=read_word(storage);
@@ -242,6 +265,7 @@ int main(int argc,char **argv) {
         if(!replay){SDL_RenderPresent(renderer);uint64_t elapsed=SDL_GetTicks()-now;if(elapsed<16)SDL_Delay(16-elapsed);}
     }
     if(replay){if(!frame)fail("empty replay");snapshot(argv[3]);fclose(in);}
+    for(int i=1;i<CHANNELS;i++)if(loops[i])SDL_DestroyAudioStream(loops[i]);
     for(int i=0;i<N;i++){
         if(textures[i])SDL_DestroyTexture(textures[i]);
         if(streams[i])SDL_DestroyAudioStream(streams[i]);
