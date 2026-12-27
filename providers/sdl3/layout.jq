@@ -11,6 +11,13 @@ def tree($name): $name, (record($name)[]|child(.[1])|select(.!=null)|tree(.));
 if .status!="PASS" then error("C11 lowering failed") else . end |
 if (record("Paint")|map(.[0]))!=["color","height","kind","resource","sh","sw","sx","sy","value","width","x","y"] then error("Paint ABI mismatch") else . end |
 ([tree("App")]|unique) as $names |
+(if $types.StereoFrame then
+  record("StereoFrame") as $frame |
+  if ($frame | map(.[0]) == ["left","right","x1","x2","y1","y2"]) and
+     all($frame[]; .[1].float.bits == 64)
+  then "#define STEREO_FRAME_BYTES 48"
+  else error("StereoFrame ABI mismatch") end
+else empty end),
 "#define ROOT_TYPE \($names|index("App"))",
 "static const int layout[][128] = {",
 ($names[] as $n | record($n) as $fields |

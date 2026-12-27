@@ -36,8 +36,17 @@ and implement save_word(root, index) and restore_word(root, index, value).
 The latter returns a new root. Word zero always uses boot and checkpoint.
 The extra words start at zero, and restore receives nonzero words in index
 order. Existing single-word files are accepted and extended on the next
-change. Other sizes are rejected before boot. A single rename commits all
+change. Define MNCS_PREVIOUS_WORDS to accept one additional exact legacy
+word count. Missing words start at zero. All other sizes are rejected
+before boot. A single rename commits all
 words, so a partial update never replaces the previous checkpoint.
+
+With MNCS_DATED_WORD, index -1 in save_word and restore_word represents
+one independent signed 64-bit value for the UTC date passed to boot.
+The provider appends .YYYYMMDD to the selected checkpoint path. Missing
+values start at zero. Only nonzero values are restored. Each file is
+replaced atomically, but the two writes are independent. Stateless replay
+does no file I/O for either value.
 
 For replay, pass descriptor, event file and output BMP. Each line supplies
 delta, x, y, button and scancode. Optional sixth and seventh fields are
@@ -74,11 +83,12 @@ Without this argument replay remains stateless.
 ## Spatial one-shots
 
 Compile with MNCS_SPATIAL_AUDIO to link the engine.platform.surface
-lowpass callback from the generated program. A Sound command with sy
+silence and stereo callbacks from the generated program. A Sound command with sy
 greater than zero requests mono input at that sample rate and stereo
 output. Channel zero is required. The x and y values carry the channel
 weights, width and height carry normalized filter coefficients, and
 the usual stream gain remains in value. The engine computes the
-coefficients and sample response. The adapter retains the last two
-input and output samples while decoding each clip, including at block
-boundaries. Ordinary sounds and continuous loops keep sy at zero.
+coefficients, advances filter history and weights both outputs.
+The layout generator verifies six f64 cells in StereoFrame. The adapter
+copies the first two cells to SDL as floats and keeps only the last
+frame across decoder blocks. Ordinary sounds and continuous loops keep sy at zero.
