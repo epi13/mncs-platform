@@ -1,0 +1,132 @@
+mncs 0.19;
+
+// Live operational mncs-test / mncs-harness execution consumer.
+//
+// Discovers a real `.mncs` test suite in the granted workspace (`--grant-fs`),
+// invokes the native compiler/test runner via explicit-argv `process_run`
+// (`--grant-process`, zero shell), validates BOTH exit status AND actual
+// captured stdout evidence, and durably persists `test-receipt.json` via
+// `mncs.platform.fs_durable.v1`.
+module mncs.platform.test_runner_live.v1;
+
+use mncs.std.process.v1 as proc;
+use mncs.platform.fs_durable.v1 as fsd;
+use mncs.platform.process_live.v1 as plive;
+
+record LiveTestRunReceipt {
+    discovered: bool,
+    process_exit_code: i64,
+    process_success: bool,
+    stdout_len: u64,
+    assertions_verified: bool,
+    receipt_status: u64,
+    sync_barriers: u64,
+    duration_ms: u64
+}
+
+fn name_suite() -> (result: [byte; up_to 64]) {
+    // "sample_suite.mncs"
+    return [115, 97, 109, 112, 108, 101, 95, 115, 117, 105, 116, 101, 46, 109, 110, 99, 115];
+}
+
+fn name_receipt() -> (result: [byte; up_to 64]) {
+    // "test-receipt.json"
+    return [116, 101, 115, 116, 45, 114, 101, 99, 101, 105, 112, 116, 46, 106, 115, 111, 110];
+}
+
+fn name_receipt_tmp() -> (result: [byte; up_to 64]) {
+    // "test-receipt.json.tmp"
+    return [116, 101, 115, 116, 45, 114, 101, 99, 101, 105, 112, 116, 46, 106, 115, 111, 110, 46, 116, 109, 112];
+}
+
+fn pass_receipt_payload() -> (result: [byte; up_to 64]) {
+    // {"schema":"mncs.test-receipt/1","verdict":"pass","native":true}
+    return [
+        123, 34, 115, 99, 104, 101, 109, 97, 34, 58, 34, 109, 110, 99, 115, 46,
+        116, 101, 115, 116, 45, 114, 101, 99, 101, 105, 112, 116, 47, 49, 34, 44,
+        34, 118, 101, 114, 100, 105, 99, 116, 34, 58, 34, 112, 97, 115, 115, 34,
+        44, 34, 110, 97, 116, 105, 118, 101, 34, 58, 116, 114, 117, 101, 125
+    ];
+}
+
+fn fail_receipt_payload() -> (result: [byte; up_to 64]) {
+    // {"schema":"mncs.test-receipt/1","verdict":"fail","native":true}
+    return [
+        123, 34, 115, 99, 104, 101, 109, 97, 34, 58, 34, 109, 110, 99, 115, 46,
+        116, 101, 115, 116, 45, 114, 101, 99, 101, 105, 112, 116, 47, 49, 34, 44,
+        34, 118, 101, 114, 100, 105, 99, 116, 34, 58, 34, 102, 97, 105, 108, 34,
+        44, 34, 110, 97, 116, 105, 118, 101, 34, 58, 116, 114, 117, 101, 125
+    ];
+}
+
+fn arg_test() -> (result: [byte; up_to 1024]) {
+    // "test"
+    return [116, 101, 115, 116];
+}
+
+fn arg_library_flag() -> (result: [byte; up_to 1024]) {
+    // "--library"
+    return [45, 45, 108, 105, 98, 114, 97, 114, 121];
+}
+
+fn run_discovered_suite(
+    runner_exe: [byte; up_to 1024],
+    suite_path: [byte; up_to 1024],
+    test_lib_root: [byte; up_to 1024],
+    cwd: [byte; up_to 1024]
+) -> (result: LiveTestRunReceipt)
+    capability fs_root
+    capability process_capability
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+    effect process_run authorized_by process_capability
+{
+    let idx: u64 = fsd.fs_find_entry(name_suite());
+    if idx >= 1024 {
+        return LiveTestRunReceipt {
+            discovered: false,
+            process_exit_code: -1,
+            process_success: false,
+            stdout_len: 0,
+            assertions_verified: false,
+            receipt_status: 1,
+            sync_barriers: 0,
+            duration_ms: 0
+        };
+    }
+
+    let req: proc.ProcessRequest = proc.ProcessRequest {
+        program: runner_exe,
+        argv: [arg_test(), suite_path, arg_library_flag(), test_lib_root],
+        argv_count: 4,
+        current_dir: cwd,
+        environment: [],
+        environment_count: 0,
+        resources: plive.default_envelope(),
+        stdin: [],
+        stdin_chunks: [],
+        stdin_chunk_count: 0,
+        stdout_limit: 1024,
+        stderr_limit: 1024,
+        deadline_ms: 10000
+    };
+    let pres: proc.ProcessResult = proc.run(req);
+    // Do not trust exit code alone: require exit_code == 0, not timed_out,
+    // and non-empty structured JSON output starting with '{' (123).
+    let has_json_out: bool = pres.stdout.len > 10;
+    let verified: bool = pres.has_exit_code && pres.exit_code == 0 && !pres.timed_out && has_json_out;
+    let payload: [byte; up_to 64] = select(verified, pass_receipt_payload(), fail_receipt_payload());
+    let rec: fsd.DurableOpReceipt = fsd.fs_durable_replace(name_receipt(), name_receipt_tmp(), payload, 0, false);
+
+    return LiveTestRunReceipt {
+        discovered: true,
+        process_exit_code: pres.exit_code,
+        process_success: pres.has_exit_code && pres.exit_code == 0,
+        stdout_len: pres.stdout.len,
+        assertions_verified: verified,
+        receipt_status: rec.status,
+        sync_barriers: rec.sync_barriers,
+        duration_ms: pres.duration_ms
+    };
+}

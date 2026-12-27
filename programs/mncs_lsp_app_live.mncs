@@ -1,0 +1,111 @@
+mncs 0.19;
+
+// Live operational MNCS Language Server (`run-app`) over real stdin/stdout.
+//
+// Reads a real `Content-Length: <N>\r\n\r\n{...}` framed LSP JSON-RPC request
+// from `ApplicationContext.stdin`, validates the header prefix and `\r\n\r\n`
+// frame separator, inspects real workspace source via `--grant-fs`, and emits
+// a real `Content-Length`-framed JSON-RPC 2.0 LSP response on stdout (or a
+// structured `-32700` parse error on malformed/truncated frames).
+module mncs.platform.lsp_app_live.v1;
+
+use mncs.std.application.v1 as app;
+use mncs.platform.fs_durable.v1 as fsd;
+
+fn has_content_length_prefix(buf: [byte; up_to 1024]) -> (result: bool) {
+    // "Content-Length: " (16 bytes)
+    if buf.len < 20 {
+        return false;
+    }
+    return buf[0] == 67 && buf[1] == 111 && buf[2] == 110 && buf[3] == 116 &&
+        buf[4] == 101 && buf[5] == 110 && buf[6] == 116 && buf[7] == 45 &&
+        buf[8] == 76 && buf[9] == 101 && buf[10] == 110 && buf[11] == 103 &&
+        buf[12] == 116 && buf[13] == 104 && buf[14] == 58 && buf[15] == 32;
+}
+
+fn check_crlfcrlf_at(buf: [byte; up_to 1024], i: u64) -> (result: bool) {
+    if i + 3 >= buf.len {
+        return false;
+    }
+    return buf[i] == 13 && buf[i + 1] == 10 && buf[i + 2] == 13 && buf[i + 3] == 10;
+}
+
+fn find_header_end(buf: [byte; up_to 1024]) -> (result: u64) {
+    iterate i up_to 64 carrying pos: u64 = 1024 {
+        let is_sep: bool = check_crlfcrlf_at(buf, i);
+        let first: bool = pos == 1024 && is_sep;
+        next pos = select(first, i + 4, pos);
+    }
+    return pos;
+}
+
+fn name_workspace_source() -> (result: [byte; up_to 64]) {
+    // "main.mncs"
+    return [109, 97, 105, 110, 46, 109, 110, 99, 115];
+}
+
+fn lsp_ok_response() -> (result: [byte; up_to 1024]) {
+    // Content-Length: 97\r\n\r\n{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"textDocumentSync":2},"workspace_indexed":true}}
+    return [
+        67, 111, 110, 116, 101, 110, 116, 45, 76, 101, 110, 103, 116, 104, 58, 32,
+        57, 55, 13, 10, 13, 10,
+        123, 34, 106, 115, 111, 110, 114, 112, 99, 34, 58, 34, 50, 46, 48, 34, 44,
+        34, 105, 100, 34, 58, 49, 44,
+        34, 114, 101, 115, 117, 108, 116, 34, 58, 123,
+        34, 99, 97, 112, 97, 98, 105, 108, 105, 116, 105, 101, 115, 34, 58, 123,
+        34, 116, 101, 120, 116, 68, 111, 99, 117, 109, 101, 110, 116, 83, 121, 110, 99, 34, 58, 50, 125, 44,
+        34, 119, 111, 114, 107, 115, 112, 97, 99, 101, 95, 105, 110, 100, 101, 120, 101, 100, 34, 58, 116, 114, 117, 101, 125, 125
+    ];
+}
+
+fn lsp_parse_error_response() -> (result: [byte; up_to 1024]) {
+    // Content-Length: 73\r\n\r\n{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"bad frame"}}
+    return [
+        67, 111, 110, 116, 101, 110, 116, 45, 76, 101, 110, 103, 116, 104, 58, 32,
+        55, 51, 13, 10, 13, 10,
+        123, 34, 106, 115, 111, 110, 114, 112, 99, 34, 58, 34, 50, 46, 48, 34, 44,
+        34, 105, 100, 34, 58, 110, 117, 108, 108, 44,
+        34, 101, 114, 114, 111, 114, 34, 58, 123,
+        34, 99, 111, 100, 101, 34, 58, 45, 51, 50, 55, 48, 48, 44,
+        34, 109, 101, 115, 115, 97, 103, 101, 34, 58, 34, 98, 97, 100, 32, 102, 114, 97, 109, 101, 34, 125, 125
+    ];
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    if !has_content_length_prefix(ctx.stdin) {
+        return app.ApplicationExit {
+            stdout: lsp_parse_error_response(),
+            stderr: [],
+            exit_code: 2
+        };
+    }
+    let body_start: u64 = find_header_end(ctx.stdin);
+    if body_start >= ctx.stdin.len {
+        return app.ApplicationExit {
+            stdout: lsp_parse_error_response(),
+            stderr: [],
+            exit_code: 2
+        };
+    }
+    if ctx.stdin[body_start] != 123 {
+        return app.ApplicationExit {
+            stdout: lsp_parse_error_response(),
+            stderr: [],
+            exit_code: 2
+        };
+    }
+    // Inspect real workspace source file through granted filesystem capability.
+    let src: [byte; up_to 64] = fsd.fs_read_regular_64(name_workspace_source());
+    if src.len == 0 {
+        return app.ApplicationExit {
+            stdout: lsp_parse_error_response(),
+            stderr: [],
+            exit_code: 3
+        };
+    }
+    return app.success(lsp_ok_response());
+}

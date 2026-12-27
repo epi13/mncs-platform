@@ -1,0 +1,90 @@
+mncs 0.19;
+
+// Canonical MNCS-native network transport and replaceable TLS capability
+// contract (`network_transport/1`).
+//
+// Expresses endpoint-scope authorization, TCP/Unix socket lifecycle, bounded
+// backpressure/timeouts, peer identity and certificate trust validation, and
+// fail-closed refusal of unauthenticated downgrade. Actual OS socket/TLS
+// syscalls remain replaceable provider capabilities (currently gated on
+// `net_socket` / `tls_transport` runtime effect lowering in `mncs-compiler`).
+module mncs.platform.net_transport.v1;
+
+// TransportKind: 1 = Tcp, 2 = UnixDomain
+// SecurityMode: 0 = PlaintextLoopbackOnly, 1 = TlsServerAuth, 2 = MutualTls
+// TransportDecisionStatus:
+//   0 = Admitted
+//   1 = EndpointOutOfScope
+//   2 = DowngradeRefused
+//   3 = PeerIdentityMismatch
+//   4 = CertExpiredOrUntrusted
+//   5 = BackpressureOrTimeoutInvalid
+//   6 = ProviderEffectUnavailable
+record EndpointPolicy {
+    allowed_transport_mask: u64, // bit 0 = TCP, bit 1 = UnixDomain
+    allow_plaintext_loopback: bool,
+    require_mutual_tls: bool,
+    trusted_ca_fingerprint: u64,
+    max_in_flight_bytes: u64,
+    max_timeout_ms: u64
+}
+
+record ConnectionRequest {
+    transport_kind: u64,
+    is_loopback: bool,
+    security_mode: u64,
+    presented_ca_fingerprint: u64,
+    peer_cert_valid: bool,
+    peer_identity_matches: bool,
+    requested_buffer_bytes: u64,
+    timeout_ms: u64
+}
+
+record TransportDecision {
+    admitted: bool,
+    status: u64,
+    effective_security_mode: u64
+}
+
+fn evaluate_connection(policy: EndpointPolicy, req: ConnectionRequest) -> (result: TransportDecision) {
+    // 1. Validate transport kind against allowed bitmask.
+    let kind_bit: u64 = select(req.transport_kind == 1, 1, select(req.transport_kind == 2, 2, 0));
+    if kind_bit == 0 || (policy.allowed_transport_mask & kind_bit) == 0 {
+        return TransportDecision { admitted: false, status: 1, effective_security_mode: 0 };
+    }
+
+    // 2. Enforce bounded buffer and timeout limits.
+    if req.requested_buffer_bytes == 0 || req.requested_buffer_bytes > policy.max_in_flight_bytes {
+        return TransportDecision { admitted: false, status: 5, effective_security_mode: 0 };
+    }
+    if req.timeout_ms == 0 || req.timeout_ms > policy.max_timeout_ms {
+        return TransportDecision { admitted: false, status: 5, effective_security_mode: 0 };
+    }
+
+    // 3. Refuse silent downgrade to unauthenticated plaintext.
+    if req.security_mode == 0 {
+        if policy.require_mutual_tls || !policy.allow_plaintext_loopback || !req.is_loopback {
+            return TransportDecision { admitted: false, status: 2, effective_security_mode: 0 };
+        }
+        return TransportDecision { admitted: true, status: 0, effective_security_mode: 0 };
+    }
+
+    // 4. Enforce mutual TLS when required by policy.
+    if policy.require_mutual_tls && req.security_mode < 2 {
+        return TransportDecision { admitted: false, status: 2, effective_security_mode: 0 };
+    }
+
+    // 5. Verify certificate trust root and peer identity.
+    if !req.peer_cert_valid || req.presented_ca_fingerprint != policy.trusted_ca_fingerprint {
+        return TransportDecision { admitted: false, status: 4, effective_security_mode: 0 };
+    }
+    if !req.peer_identity_matches {
+        return TransportDecision { admitted: false, status: 3, effective_security_mode: 0 };
+    }
+
+    return TransportDecision {
+        admitted: true,
+        status: 0,
+        effective_security_mode: req.security_mode
+    };
+}

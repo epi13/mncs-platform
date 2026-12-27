@@ -1,0 +1,108 @@
+mncs 0.19;
+
+// Canonical MNCS-native operational process lifecycle module.
+//
+// Uses `mncs.std.process.v1` (`process_run`, `process_start`, `process_cancel`,
+// `process_reap`) under explicit `--grant-process capability=executable`
+// authority. Never constructs shell command strings; enforces explicit argv,
+// bounded output capture, deadlines, and explicit reaping.
+module mncs.platform.process_live.v1;
+
+use mncs.std.process.v1 as proc;
+
+fn default_envelope() -> (result: proc.ProcessResourceEnvelope) {
+    return proc.ProcessResourceEnvelope {
+        memory_high_bytes: 0,
+        memory_max_bytes: 0,
+        swap_max_bytes: 0,
+        has_swap_max: false,
+        process_max: 0
+    };
+}
+
+fn run_one_arg(
+    program: [byte; up_to 1024],
+    arg0: [byte; up_to 1024],
+    cwd: [byte; up_to 1024],
+    deadline_ms: u64
+) -> (result: proc.ProcessResult)
+    capability process_capability
+    effect process_run authorized_by process_capability
+{
+    let req: proc.ProcessRequest = proc.ProcessRequest {
+        program: program,
+        argv: [arg0],
+        argv_count: 1,
+        current_dir: cwd,
+        environment: [],
+        environment_count: 0,
+        resources: default_envelope(),
+        stdin: [],
+        stdin_chunks: [],
+        stdin_chunk_count: 0,
+        stdout_limit: 1024,
+        stderr_limit: 1024,
+        deadline_ms: deadline_ms
+    };
+    return proc.run(req);
+}
+
+fn run_two_args(
+    program: [byte; up_to 1024],
+    arg0: [byte; up_to 1024],
+    arg1: [byte; up_to 1024],
+    cwd: [byte; up_to 1024],
+    deadline_ms: u64
+) -> (result: proc.ProcessResult)
+    capability process_capability
+    effect process_run authorized_by process_capability
+{
+    let req: proc.ProcessRequest = proc.ProcessRequest {
+        program: program,
+        argv: [arg0, arg1],
+        argv_count: 2,
+        current_dir: cwd,
+        environment: [],
+        environment_count: 0,
+        resources: default_envelope(),
+        stdin: [],
+        stdin_chunks: [],
+        stdin_chunk_count: 0,
+        stdout_limit: 1024,
+        stderr_limit: 1024,
+        deadline_ms: deadline_ms
+    };
+    return proc.run(req);
+}
+
+fn start_cancel_reap(
+    program: [byte; up_to 1024],
+    arg0: [byte; up_to 1024],
+    cwd: [byte; up_to 1024],
+    deadline_ms: u64
+) -> (result: proc.ProcessObservation)
+    capability process_capability
+    effect process_run authorized_by process_capability
+{
+    let req: proc.ProcessRequest = proc.ProcessRequest {
+        program: program,
+        argv: [arg0],
+        argv_count: 1,
+        current_dir: cwd,
+        environment: [],
+        environment_count: 0,
+        resources: default_envelope(),
+        stdin: [],
+        stdin_chunks: [],
+        stdin_chunk_count: 0,
+        stdout_limit: 1024,
+        stderr_limit: 1024,
+        deadline_ms: deadline_ms
+    };
+    let started: proc.ProcessStartResult = proc.start(req);
+    if !started.has_handle {
+        return started.observation;
+    }
+    let _cancelled: proc.ProcessObservation = proc.cancel(started.handle);
+    return proc.reap(started.handle);
+}

@@ -1,0 +1,134 @@
+{
+  "schema_version": "mncs.platform.operational-convergence-evidence/1",
+  "campaign": "gen10-operational-convergence-20261227",
+  "repository": "epi13/mncs-platform",
+  "base_commit": "2efeea4",
+  "host_files_remaining": 0,
+  "native_test_suites": {
+    "total": 5,
+    "passed": 5,
+    "tests_passed": 7,
+    "suites": [
+      "tests/native/contract_tests.mncs",
+      "tests/native/identity_clock_tests.mncs",
+      "tests/native/observation_surface_tests.mncs",
+      "tests/native/operational_capability_tests.mncs",
+      "tests/native/vm_integration_tests.mncs"
+    ]
+  },
+  "milestone_a_filesystem": {
+    "status": "complete_live_os_effects",
+    "module": "src/platform/fs_durable.mncs",
+    "live_consumers": {
+      "mncs_doc_projection_regen": {
+        "program": "programs/mncs_doc_project_live.mncs",
+        "status": "pass",
+        "latency_ms": 413,
+        "effects_executed": 33,
+        "sync_barriers": 2,
+        "verified_readback": true,
+        "readme_preserved": true
+      },
+      "mncs_doctor_repair": {
+        "program": "programs/mncs_doctor_repair_live.mncs",
+        "status": "pass",
+        "before_health": 2,
+        "after_health": 0,
+        "cold_process_verified_health": 0,
+        "latency_ms": 369,
+        "sync_barriers": 2
+      },
+      "durable_journal_atlas_commons_ravel": {
+        "program": "programs/mncs_durable_store_live.mncs",
+        "status": "pass",
+        "commit_latency_ms": 334,
+        "cold_recovery_latency_ms": 84,
+        "recovered_records": 2,
+        "total_bytes": 32,
+        "truncated_detection_status": 3,
+        "trailing_partial_bytes_detected": 5
+      }
+    },
+    "adversarial_refusals": {
+      "missing_grant_fs": "unsupported (rc=3)",
+      "symlink_escape_etc_hostname": "refused status=1, zero fs_read effects",
+      "path_traversal_dotdot": "invalid_request (rc=3)",
+      "stale_expected_length": "refused status=3, original preserved",
+      "invalid_empty_replacement": "refused status=4, original preserved"
+    }
+  },
+  "milestone_b_process_and_stdio_apps": {
+    "status": "live_process_and_batch_stdio_complete_resident_loop_blocked",
+    "module": "src/platform/process_live.mncs",
+    "live_qualifications": {
+      "explicit_argv_echo": { "exit_code": 0, "stdout": "hello-native-process\n", "duration_ms": 31 },
+      "timeout_enforcement": { "deadline_ms": 150, "timed_out": true, "duration_ms": 197 },
+      "cancel_and_reap": { "status": "Cancelled", "cancellation_requested": true, "cleanup_complete": true },
+      "unauthorized_executable_refusal": "invalid_request (rc=3)",
+      "mncs_test_runner_live": {
+        "program": "programs/mncs_test_runner_live.mncs",
+        "discovered": true,
+        "exit_code": 0,
+        "stdout_len": 1024,
+        "assertions_verified": true,
+        "sync_barriers": 2,
+        "duration_ms": 360
+      },
+      "mncs_lsp_app_live": {
+        "app": "apps/mncs-lsp-app.json",
+        "valid_content_length_frame_exit": 0,
+        "malformed_frame_exit": 2,
+        "malformed_error_code": -32700
+      },
+      "mncs_control_mcp_app_live": {
+        "app": "apps/mncs-control-mcp-app.json",
+        "initialize_exit": 0,
+        "authorized_durable_mutation_exit": 0,
+        "authorized_mutation_sync_barriers": 2,
+        "unauthorized_mutation_exit": 1,
+        "unauthorized_error_code": -32001
+      }
+    }
+  },
+  "milestone_c_network_and_heterogeneous": {
+    "status": "contract_and_4_surface_qualified_live_sockets_blocked",
+    "module": "src/platform/net_transport.mncs",
+    "vm_artifact_id": "sha256:cd30c083a215ccbfeafaec1a8d22f1e904e8c43d18754af9e56ce1a82873c868",
+    "c11_bytes": 25054,
+    "fedora_local": {
+      "status": "pass",
+      "elf_bytes": 13088,
+      "peak_rss_kib": 2024,
+      "avg_ms_per_call": 0.47,
+      "calls_per_sec": 2118.2
+    },
+    "remote_surfaces": [
+      {
+        "surface": "alpine-musl-x86_64",
+        "worker_id": "collamore02-alpine",
+        "status": "pass",
+        "receipt": "873067814b66830ea8f3c7881d9f417cb33b69a201c98aeeb0a71185c5d60ecb",
+        "e2e_ms": 4294.8
+      },
+      {
+        "surface": "freebsd-amd64",
+        "worker_id": "worker-04",
+        "status": "pass",
+        "receipt": "f680b2788075af2ca77edf412530291e1d5effb20e831a46cf0b2713b27eb416",
+        "e2e_ms": 6115.5
+      },
+      {
+        "surface": "raspberry-pi-arm64",
+        "worker_id": "raspberry-pi",
+        "status": "pass",
+        "receipt": "57ce47c8faf729b9e4e108b261516f5666b7f2cbc819519778d005499eeb8bca",
+        "e2e_ms": 6361.0
+      }
+    ]
+  },
+  "external_blockers": [
+    "No incremental stdio_read/stdio_write or event_poll intrinsics in mncs-language 0.19 (blocks resident multi-turn LSP/MCP loops beyond run-app).",
+    "No TCP/Unix socket or replaceable TLS effects in mncs-language 0.19 (blocks resident native Fabric controller/worker and Commons Agent Node).",
+    "mncs-compiler c11_backend_policy.mncs refuses HostCall/effects at lowering (live effects currently execute on mncs-gen10 bytecode runtime)."
+  ]
+}

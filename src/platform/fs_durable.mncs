@@ -1,0 +1,372 @@
+mncs 0.19;
+
+// Canonical MNCS-native operational filesystem and durable replacement module.
+//
+// Expresses bounded, capability-authorized filesystem operations over the
+// authoritative `fs_list`, `fs_read`, and `fs_write` effects (`--grant-fs`).
+// Never spells ambient pathnames; never follows symlinks (`kind == 2`);
+// separates staging, validation, file sync (`fs_sync_at`), atomic rename
+// (`fs_rename_at`), directory-edge sync (`fs_sync_at`), and read-back
+// verification so invalid replacements cannot clobber the prior valid artifact.
+module mncs.platform.fs_durable.v1;
+
+// DurableOpStatus codes:
+// 0 = Ok
+// 1 = NotFound
+// 2 = NotRegularFile (dir or symlink/other refused)
+// 3 = StaleTarget (optimistic identity/length mismatch)
+// 4 = InvalidReplacement (validation failed; prior artifact preserved)
+// 5 = ReadbackMismatch (staged or final read-back differed)
+record DurableOpReceipt {
+    status: u64,
+    pre_generation: u64,
+    post_generation: u64,
+    entry_index: u64,
+    bytes_written: u64,
+    sync_barriers: u64,
+    verified_readback: bool
+}
+
+// JournalRecoveryStatus codes:
+// 0 = Recovered
+// 1 = NotFound
+// 2 = NotRegularFile
+// 3 = CorruptOrTruncated
+record JournalRecoveryReceipt {
+    status: u64,
+    generation: u64,
+    total_bytes: u64,
+    valid_records: u64,
+    trailing_partial_bytes: u64,
+    first_byte: u64,
+    last_byte: u64
+}
+
+fn byte_eq_at(a: [byte; up_to 64], b: [byte; up_to 64], i: u64) -> (result: bool) {
+    if i >= a.len {
+        return true;
+    }
+    return a[i] == b[i];
+}
+
+fn bytes_eq_64(a: [byte; up_to 64], b: [byte; up_to 64]) -> (result: bool) {
+    if a.len != b.len {
+        return false;
+    }
+    iterate i up_to 64 carrying ok: bool = true {
+        let eq: bool = byte_eq_at(a, b, i);
+        next ok = select(eq, ok, false);
+    }
+    return ok;
+}
+
+fn check_entry_name(index: u64, count: u64, target: [byte; up_to 64]) -> (result: u64)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+{
+    if index >= count {
+        return 1024;
+    }
+    let name: [byte; up_to 64] = fs_entry_name_at(index);
+    if bytes_eq_64(name, target) {
+        return index;
+    }
+    return 1024;
+}
+
+fn fs_find_entry(target: [byte; up_to 64]) -> (result: u64)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+{
+    let count: u64 = fs_list_count();
+    iterate i up_to 1024 carrying found: u64 = 1024 {
+        let cand: u64 = check_entry_name(i, count, target);
+        next found = select(cand < 1024, cand, found);
+    }
+    return found;
+}
+
+fn fs_read_regular_64(target: [byte; up_to 64]) -> (result: [byte; up_to 64])
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    let idx: u64 = fs_find_entry(target);
+    if idx >= 1024 {
+        return [];
+    }
+    if fs_entry_kind_at(idx) != 0 {
+        return [];
+    }
+    let sz: u64 = fs_entry_size_at(idx);
+    if sz > 64 {
+        return fs_read_bytes_at(idx, 0, 64);
+    }
+    return fs_read_bytes_at(idx, 0, sz);
+}
+
+fn fs_durable_create(name: [byte; up_to 64], content: [byte; up_to 64]) -> (result: DurableOpReceipt)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    let pre_gen: u64 = fs_generation();
+    let idx: u64 = fs_create_file(name, content);
+    let sync1: u64 = fs_sync_at(idx);
+    let readback: [byte; up_to 64] = fs_read_bytes_at(idx, 0, 64);
+    let verified: bool = bytes_eq_64(readback, content);
+    let post_gen: u64 = fs_generation();
+    if !verified {
+        return DurableOpReceipt {
+            status: 5,
+            pre_generation: pre_gen,
+            post_generation: post_gen,
+            entry_index: idx,
+            bytes_written: content.len,
+            sync_barriers: sync1,
+            verified_readback: false
+        };
+    }
+    return DurableOpReceipt {
+        status: 0,
+        pre_generation: pre_gen,
+        post_generation: post_gen,
+        entry_index: idx,
+        bytes_written: content.len,
+        sync_barriers: sync1,
+        verified_readback: true
+    };
+}
+
+// Crash-safe atomic durable replacement:
+// 1. Optional optimistic check on existing target (refuses stale/non-regular).
+// 2. Validates replacement payload is non-empty before touching disk.
+// 3. Stages exclusive temp file `tmp_name`.
+// 4. Verifies byte-exact read-back of staged file; deletes temp on mismatch.
+// 5. Issues explicit `fs_sync_at` barrier on staged file before rename.
+// 6. Atomically replaces `target_name` via `fs_rename_at`.
+// 7. Issues post-rename `fs_sync_at` barrier (file + dir edges).
+// 8. Re-reads published target and verifies exact bytes.
+fn fs_durable_replace(
+    target_name: [byte; up_to 64],
+    tmp_name: [byte; up_to 64],
+    new_content: [byte; up_to 64],
+    expected_prev_len: u64,
+    require_prev: bool
+) -> (result: DurableOpReceipt)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    let pre_gen: u64 = fs_generation();
+    if new_content.len == 0 {
+        return DurableOpReceipt {
+            status: 4,
+            pre_generation: pre_gen,
+            post_generation: pre_gen,
+            entry_index: 1024,
+            bytes_written: 0,
+            sync_barriers: 0,
+            verified_readback: false
+        };
+    }
+
+    let existing: u64 = fs_find_entry(target_name);
+    if require_prev {
+        if existing >= 1024 {
+            return DurableOpReceipt {
+                status: 1,
+                pre_generation: pre_gen,
+                post_generation: pre_gen,
+                entry_index: 1024,
+                bytes_written: 0,
+                sync_barriers: 0,
+                verified_readback: false
+            };
+        }
+        if fs_entry_kind_at(existing) != 0 {
+            return DurableOpReceipt {
+                status: 2,
+                pre_generation: pre_gen,
+                post_generation: pre_gen,
+                entry_index: existing,
+                bytes_written: 0,
+                sync_barriers: 0,
+                verified_readback: false
+            };
+        }
+        let prev_size: u64 = fs_entry_size_at(existing);
+        if prev_size != expected_prev_len {
+            return DurableOpReceipt {
+                status: 3,
+                pre_generation: pre_gen,
+                post_generation: pre_gen,
+                entry_index: existing,
+                bytes_written: 0,
+                sync_barriers: 0,
+                verified_readback: false
+            };
+        }
+    }
+
+    let tmp_idx: u64 = fs_create_file(tmp_name, new_content);
+    let staged_readback: [byte; up_to 64] = fs_read_bytes_at(tmp_idx, 0, 64);
+    if !bytes_eq_64(staged_readback, new_content) {
+        let removed_kind: u64 = fs_delete_at(tmp_idx);
+        let post_err_gen: u64 = fs_generation();
+        return DurableOpReceipt {
+            status: 5,
+            pre_generation: pre_gen,
+            post_generation: post_err_gen,
+            entry_index: removed_kind,
+            bytes_written: 0,
+            sync_barriers: 0,
+            verified_readback: false
+        };
+    }
+
+    let sync1: u64 = fs_sync_at(tmp_idx);
+    let final_idx: u64 = fs_rename_at(tmp_idx, target_name);
+    let sync2: u64 = fs_sync_at(final_idx);
+    let final_readback: [byte; up_to 64] = fs_read_bytes_at(final_idx, 0, 64);
+    let verified: bool = bytes_eq_64(final_readback, new_content);
+    let post_gen: u64 = fs_generation();
+
+    return DurableOpReceipt {
+        status: select(verified, 0, 5),
+        pre_generation: pre_gen,
+        post_generation: post_gen,
+        entry_index: final_idx,
+        bytes_written: new_content.len,
+        sync_barriers: sync1 + sync2,
+        verified_readback: verified
+    };
+}
+
+// Append-only durable journal persistence shared by Atlas, Commons, RAVEL,
+// and Environment state records.
+fn fs_durable_append_journal(
+    journal_name: [byte; up_to 64],
+    record_bytes: [byte; up_to 64]
+) -> (result: DurableOpReceipt)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    let pre_gen: u64 = fs_generation();
+    if record_bytes.len == 0 {
+        return DurableOpReceipt {
+            status: 4,
+            pre_generation: pre_gen,
+            post_generation: pre_gen,
+            entry_index: 1024,
+            bytes_written: 0,
+            sync_barriers: 0,
+            verified_readback: false
+        };
+    }
+    let existing: u64 = fs_find_entry(journal_name);
+    if existing >= 1024 {
+        return fs_durable_create(journal_name, record_bytes);
+    }
+    if fs_entry_kind_at(existing) != 0 {
+        return DurableOpReceipt {
+            status: 2,
+            pre_generation: pre_gen,
+            post_generation: pre_gen,
+            entry_index: existing,
+            bytes_written: 0,
+            sync_barriers: 0,
+            verified_readback: false
+        };
+    }
+    let before_size: u64 = fs_entry_size_at(existing);
+    let appended: u64 = fs_append_bytes_at(existing, record_bytes);
+    let refreshed: u64 = fs_find_entry(journal_name);
+    let sync1: u64 = fs_sync_at(refreshed);
+    let after_size: u64 = fs_entry_size_at(refreshed);
+    let verified: bool = appended == record_bytes.len && after_size == before_size + record_bytes.len;
+    let post_gen: u64 = fs_generation();
+    return DurableOpReceipt {
+        status: select(verified, 0, 5),
+        pre_generation: pre_gen,
+        post_generation: post_gen,
+        entry_index: refreshed,
+        bytes_written: appended,
+        sync_barriers: sync1,
+        verified_readback: verified
+    };
+}
+
+// Cold-process durable journal recovery: verifies regular file kind, magic
+// prefix, and exact fixed-record framing so truncated/partial records never
+// become authoritative.
+fn fs_recover_journal(
+    journal_name: [byte; up_to 64],
+    expected_magic0: u64,
+    expected_magic1: u64,
+    record_size: u64
+) -> (result: JournalRecoveryReceipt)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    let gen: u64 = fs_generation();
+    let idx: u64 = fs_find_entry(journal_name);
+    if idx >= 1024 {
+        return JournalRecoveryReceipt {
+            status: 1,
+            generation: gen,
+            total_bytes: 0,
+            valid_records: 0,
+            trailing_partial_bytes: 0,
+            first_byte: 0,
+            last_byte: 0
+        };
+    }
+    if fs_entry_kind_at(idx) != 0 {
+        return JournalRecoveryReceipt {
+            status: 2,
+            generation: gen,
+            total_bytes: 0,
+            valid_records: 0,
+            trailing_partial_bytes: 0,
+            first_byte: 0,
+            last_byte: 0
+        };
+    }
+    let sz: u64 = fs_entry_size_at(idx);
+    if sz < 2 || record_size == 0 {
+        return JournalRecoveryReceipt {
+            status: 3,
+            generation: gen,
+            total_bytes: sz,
+            valid_records: 0,
+            trailing_partial_bytes: sz,
+            first_byte: 0,
+            last_byte: 0
+        };
+    }
+    let head: [byte; up_to 64] = fs_read_bytes_at(idx, 0, 64);
+    let b0: u64 = head[0] as u64;
+    let b1: u64 = head[1] as u64;
+    let last_offset: u64 = sz - 1;
+    let tail: [byte; up_to 64] = fs_read_bytes_at(idx, last_offset, 1);
+    let lb: u64 = tail[0] as u64;
+    let rem: u64 = sz % record_size;
+    let recs: u64 = sz / record_size;
+    let valid_magic: bool = b0 == expected_magic0 && b1 == expected_magic1;
+    let ok: bool = valid_magic && rem == 0 && recs > 0;
+    return JournalRecoveryReceipt {
+        status: select(ok, 0, 3),
+        generation: gen,
+        total_bytes: sz,
+        valid_records: recs,
+        trailing_partial_bytes: rem,
+        first_byte: b0,
+        last_byte: lb
+    };
+}

@@ -1,0 +1,45 @@
+mncs 0.19;
+
+// Live operational durable persistence and cold-process recovery consumer
+// shared across Atlas journals, Commons records, RAVEL checkpoints, and
+// Environment session state.
+module mncs.platform.durable_store_live.v1;
+
+use mncs.platform.fs_durable.v1 as fsd;
+
+fn name_journal() -> (result: [byte; up_to 64]) {
+    // "atlas-journal.log"
+    return [97, 116, 108, 97, 115, 45, 106, 111, 117, 114, 110, 97, 108, 46, 108, 111, 103];
+}
+
+fn sample_record_1() -> (result: [byte; up_to 64]) {
+    // 16-byte framed record: "MN01:ATLAS:REC01"
+    return [77, 78, 48, 49, 58, 65, 84, 76, 65, 83, 58, 82, 69, 67, 48, 49];
+}
+
+fn sample_record_2() -> (result: [byte; up_to 64]) {
+    // 16-byte framed record: "MN01:RAVEL:CHK02"
+    return [77, 78, 48, 49, 58, 82, 65, 86, 69, 76, 58, 67, 72, 75, 48, 50];
+}
+
+fn commit_two_records() -> (result: fsd.DurableOpReceipt)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    let r1: fsd.DurableOpReceipt = fsd.fs_durable_append_journal(name_journal(), sample_record_1());
+    if r1.status != 0 {
+        return r1;
+    }
+    return fsd.fs_durable_append_journal(name_journal(), sample_record_2());
+}
+
+fn recover_committed_records() -> (result: fsd.JournalRecoveryReceipt)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    // Expect magic "MN" (77, 78) and 16-byte framed records.
+    return fsd.fs_recover_journal(name_journal(), 77, 78, 16);
+}

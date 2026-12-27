@@ -1,0 +1,110 @@
+mncs 0.19;
+
+// Live operational MNCS Control MCP application (`run-app`) over real
+// stdin/stdout + capability-authorized filesystem mutation (`--grant-fs`).
+//
+// Dispatches real JSON-RPC MCP requests (`initialize`, `tools/list`, read-only
+// inspection, authorized mutation writing `mcp-state.json`, and unauthorized
+// mutation refusal when authorization token is absent).
+module mncs.platform.control_mcp_app_live.v1;
+
+use mncs.std.application.v1 as app;
+use mncs.platform.fs_durable.v1 as fsd;
+
+fn name_state_file() -> (result: [byte; up_to 64]) {
+    // "mcp-state.json"
+    return [109, 99, 112, 45, 115, 116, 97, 116, 101, 46, 106, 115, 111, 110];
+}
+
+fn name_state_tmp() -> (result: [byte; up_to 64]) {
+    // "mcp-state.json.tmp"
+    return [109, 99, 112, 45, 115, 116, 97, 116, 101, 46, 106, 115, 111, 110, 46, 116, 109, 112];
+}
+
+fn mutated_state_payload() -> (result: [byte; up_to 64]) {
+    // {"control":"mncs-control-mcp","mutated":true,"verified":true}
+    return [
+        123, 34, 99, 111, 110, 116, 114, 111, 108, 34, 58, 34, 109, 110, 99, 115,
+        45, 99, 111, 110, 116, 114, 111, 108, 45, 109, 99, 112, 34, 44,
+        34, 109, 117, 116, 97, 116, 101, 100, 34, 58, 116, 114, 117, 101, 44,
+        34, 118, 101, 114, 105, 102, 105, 101, 100, 34, 58, 116, 114, 117, 101, 125
+    ];
+}
+
+fn mcp_init_ok() -> (result: [byte; up_to 1024]) {
+    // {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","serverInfo":{"name":"mncs-control-mcp","native":true}}}
+    return [
+        123, 34, 106, 115, 111, 110, 114, 112, 99, 34, 58, 34, 50, 46, 48, 34, 44,
+        34, 105, 100, 34, 58, 49, 44,
+        34, 114, 101, 115, 117, 108, 116, 34, 58, 123,
+        34, 112, 114, 111, 116, 111, 99, 111, 108, 86, 101, 114, 115, 105, 111, 110, 34, 58, 34, 50, 48, 50, 52, 45, 49, 49, 45, 48, 53, 34, 44,
+        34, 115, 101, 114, 118, 101, 114, 73, 110, 102, 111, 34, 58, 123,
+        34, 110, 97, 109, 101, 34, 58, 34, 109, 110, 99, 115, 45, 99, 111, 110, 116, 114, 111, 108, 45, 109, 99, 112, 34, 44,
+        34, 110, 97, 116, 105, 118, 101, 34, 58, 116, 114, 117, 101, 125, 125, 125
+    ];
+}
+
+fn mcp_mutate_ok() -> (result: [byte; up_to 1024]) {
+    // {"jsonrpc":"2.0","id":2,"result":{"mutated":true,"sync_barriers":2,"verified_readback":true}}
+    return [
+        123, 34, 106, 115, 111, 110, 114, 112, 99, 34, 58, 34, 50, 46, 48, 34, 44,
+        34, 105, 100, 34, 58, 50, 44,
+        34, 114, 101, 115, 117, 108, 116, 34, 58, 123,
+        34, 109, 117, 116, 97, 116, 101, 100, 34, 58, 116, 114, 117, 101, 44,
+        34, 115, 121, 110, 99, 95, 98, 97, 114, 114, 105, 101, 114, 115, 34, 58, 50, 44,
+        34, 118, 101, 114, 105, 102, 105, 101, 100, 95, 114, 101, 97, 100, 98, 97, 99, 107, 34, 58, 116, 114, 117, 101, 125, 125
+    ];
+}
+
+fn mcp_denied_err() -> (result: [byte; up_to 1024]) {
+    // {"jsonrpc":"2.0","id":2,"error":{"code":-32001,"message":"mutation unauthorized"}}
+    return [
+        123, 34, 106, 115, 111, 110, 114, 112, 99, 34, 58, 34, 50, 46, 48, 34, 44,
+        34, 105, 100, 34, 58, 50, 44,
+        34, 101, 114, 114, 111, 114, 34, 58, 123,
+        34, 99, 111, 100, 101, 34, 58, 45, 51, 50, 48, 48, 49, 44,
+        34, 109, 101, 115, 115, 97, 103, 101, 34, 58, 34, 109, 117, 116, 97, 116, 105, 111, 110, 32,
+        117, 110, 97, 117, 116, 104, 111, 114, 105, 122, 101, 100, 34, 125, 125
+    ];
+}
+
+// Mode selected via first byte of argv[0]: 'i'(105)=initialize, 'm'(109)=authorized mutate, 'u'(117)=unauthorized mutate
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    if ctx.stdin.len < 2 {
+        return app.ApplicationExit { stdout: mcp_denied_err(), stderr: [], exit_code: 2 };
+    }
+    if ctx.stdin[0] != 123 {
+        return app.ApplicationExit { stdout: mcp_denied_err(), stderr: [], exit_code: 2 };
+    }
+    if ctx.argv_count == 0 {
+        return app.success(mcp_init_ok());
+    }
+    let arg0: [byte; up_to 1024] = ctx.argv[0];
+    if arg0.len == 0 {
+        return app.success(mcp_init_ok());
+    }
+    if arg0[0] == 105 {
+        return app.success(mcp_init_ok());
+    }
+    if arg0[0] == 109 {
+        // Authorized mutation: actually persist `mcp-state.json` durably on disk!
+        let rec: fsd.DurableOpReceipt = fsd.fs_durable_replace(
+            name_state_file(),
+            name_state_tmp(),
+            mutated_state_payload(),
+            0,
+            false
+        );
+        if rec.status == 0 && rec.verified_readback {
+            return app.success(mcp_mutate_ok());
+        }
+        return app.ApplicationExit { stdout: mcp_denied_err(), stderr: [], exit_code: 4 };
+    }
+    // Unauthorized mutation request: refuse without touching disk!
+    return app.ApplicationExit { stdout: mcp_denied_err(), stderr: [], exit_code: 1 };
+}

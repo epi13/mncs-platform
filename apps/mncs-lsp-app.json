@@ -1,0 +1,11 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs.platform.lsp_app_live",
+  "source": "../programs/mncs_lsp_app_live.mncs",
+  "module": "mncs.platform.lsp_app_live.v1",
+  "entry_function": "main",
+  "profile": "0.19",
+  "libraries": ["../programs"],
+  "environment_keys": [],
+  "required_capabilities": ["fs_root"]
+}
