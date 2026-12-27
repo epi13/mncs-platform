@@ -40,6 +40,16 @@ replace the file by rename in the same directory. The application owns
 the bit layout. Replay uses seed 12345, date 20000101 and an empty checkpoint
 without reading or writing preferences.
 
+With MNCS_PROFILE the application supplies the pure pre-boot callback
+desktop.app.profile_words(bytes: i64, dated: bool) returning i64. A query
+with bytes equal to -1 returns the current output size in 64-bit words.
+For actual file lengths, return the same output size to accept the input
+or zero to reject it. A missing file initializes to zero without a length
+check. An empty file has a length of zero and requires explicit acceptance.
+The provider limits the profile to 128 words and dated records to one.
+It rejects oversized inputs, zero-fills missing words and writes only the
+current output width. Do not combine MNCS_PROFILE with fixed-size defines.
+
 By default the checkpoint contains one signed 64-bit word. An application
 can compile the provider with MNCS_CHECKPOINT_WORDS between 2 and 128
 and implement save_word(root, index) and restore_word(root, index, value).

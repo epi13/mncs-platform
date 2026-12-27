@@ -29,6 +29,13 @@ extern void mncs_desktop_app__input(uint64_t,double,double,double,int32_t,int32_
 extern void mncs_desktop_app__draw(uint64_t,int32_t,int32_t*,int64_t*,uint64_t);
 extern void mncs_desktop_app__inspect(uint64_t,int32_t,int32_t*,int64_t*,uint64_t);
 
+#ifdef MNCS_PROFILE
+#if defined(MNCS_CHECKPOINT_WORDS) || defined(MNCS_PREVIOUS_WORDS)
+#error Select either the application profile callback or fixed checkpoint sizes
+#endif
+extern void mncs_desktop_app__profile__words(int64_t,int32_t,int32_t*,int64_t*,uint64_t);
+#define MNCS_CHECKPOINT_WORDS 128
+#else
 #ifndef MNCS_CHECKPOINT_WORDS
 #define MNCS_CHECKPOINT_WORDS 1
 #endif
@@ -40,6 +47,7 @@ extern void mncs_desktop_app__inspect(uint64_t,int32_t,int32_t*,int64_t*,uint64_
 #endif
 #if MNCS_CHECKPOINT_WORDS < 1 || MNCS_CHECKPOINT_WORDS > 128
 #error Invalid checkpoint size
+#endif
 #endif
 #if MNCS_CHECKPOINT_WORDS > 1 || defined(MNCS_DATED_WORD)
 extern void mncs_desktop_app__restore__word(uint64_t,int32_t,int64_t,int32_t*,int64_t*,uint64_t);
@@ -346,18 +354,33 @@ static void snapshot(const char *path) {
     if(!s||!SDL_SaveBMP(s,path))fail("snapshot");
     SDL_DestroySurface(s);
 }
-// The application owns the payload. The original one-word format is
-// a valid prefix of an extended checkpoint with a zero-filled tail.
+// The application chooses its storage width and accepted legacy lengths.
+// A negative query distinguishes a missing file from an empty one.
+static int profile_words(int64_t bytes,bool dated) {
+#ifdef MNCS_PROFILE
+    int32_t status;
+    int64_t words;
+    mncs_desktop_app__profile__words(bytes,dated,&status,&words,0);
+    check(status);
+    if(words<1 || words>MNCS_CHECKPOINT_WORDS || (dated && words!=1) ||
+       bytes>words*(int64_t)sizeof(int64_t))fail("invalid checkpoint length");
+    return (int)words;
+#else
+    int words=dated?1:MNCS_CHECKPOINT_WORDS;
+    if(bytes!=-1 && bytes!=8 && bytes!=words*8 && (dated || bytes!=MNCS_PREVIOUS_WORDS*8))
+        fail("invalid checkpoint length");
+    return words;
+#endif
+}
 static Checkpoint read_checkpoint(const char *path,bool single) {
     Checkpoint data={0};
     if(!path)return data;
     FILE *file=fopen(path,"rb");
     if(!file){if(errno!=ENOENT)fail("read checkpoint");return data;}
     size_t n=fread(data.words,1,sizeof data.words,file);
-    bool known=n==sizeof(int64_t)||(!single&&(n==MNCS_PREVIOUS_WORDS*sizeof(int64_t)||n==sizeof data.words));
-    bool valid=known && fgetc(file)==EOF && !ferror(file);
+    bool valid=fgetc(file)==EOF && !ferror(file);
     fclose(file);
-    if(!valid)fail("invalid checkpoint length");
+    if(!valid || profile_words((int64_t)n,single)!=profile_words(-1,single))fail("invalid checkpoint length");
     return data;
 }
 static void write_checkpoint(const char *path,const int64_t *words,size_t bytes) {
@@ -431,11 +454,13 @@ int main(int argc,char **argv) {
         storage=path;
     }
     int64_t date=replay?20000101:utc_date();
+    int width=profile_words(-1,false);
+    size_t profile_bytes=(size_t)width*sizeof(int64_t);
     Checkpoint saved=read_checkpoint(storage,false);
     mncs_desktop_app__boot(replay?12345:(int64_t)SDL_GetPerformanceCounter(),date,saved.words[0],&status,&value,0);
     commit(status,value);
 #if MNCS_CHECKPOINT_WORDS > 1
-    for(int i=1;i<MNCS_CHECKPOINT_WORDS;i++) {
+    for(int i=1;i<width;i++) {
         if(!saved.words[i])continue;
         mncs_desktop_app__restore__word(0,i,saved.words[i],&status,&value,0);
         commit(status,value);
@@ -519,15 +544,15 @@ int main(int argc,char **argv) {
             Checkpoint current={0};
             current.words[0]=value;
 #if MNCS_CHECKPOINT_WORDS > 1
-            for(int i=1;i<MNCS_CHECKPOINT_WORDS;i++) {
+            for(int i=1;i<width;i++) {
                 mncs_bump=cursor;
                 mncs_desktop_app__save__word(0,i,&status,&value,0);
                 check(status);
                 current.words[i]=value;
             }
 #endif
-            if(memcmp(current.words,saved.words,sizeof current.words)) {
-                write_checkpoint(storage,current.words,sizeof current.words);
+            if(memcmp(current.words,saved.words,profile_bytes)) {
+                write_checkpoint(storage,current.words,profile_bytes);
                 saved=current;
             }
 #ifdef MNCS_DATED_WORD
