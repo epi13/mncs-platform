@@ -27,6 +27,9 @@ extern void mncs_desktop_app__boot(int64_t,int64_t,int64_t,int32_t*,int64_t*,uin
 extern void mncs_desktop_app__checkpoint(uint64_t,int32_t*,int64_t*,uint64_t);
 extern void mncs_desktop_app__input(uint64_t,double,double,double,int32_t,int32_t,int32_t,int32_t,int32_t*,int64_t*,uint64_t);
 extern void mncs_desktop_app__draw(uint64_t,int32_t,int32_t*,int64_t*,uint64_t);
+#ifdef MNCS_WINDOW_FLAGS
+extern void mncs_desktop_app__window__flags(uint64_t,int32_t,int32_t*,int64_t*,uint64_t);
+#endif
 extern void mncs_desktop_app__inspect(uint64_t,int32_t,int32_t*,int64_t*,uint64_t);
 
 #ifdef MNCS_PROFILE
@@ -538,6 +541,20 @@ int main(int argc,char **argv) {
 #endif
         mncs_desktop_app__input(0,delta,x,y,button,key,held,moved,&status,&value,0);
         commit(status,value);
+#ifdef MNCS_WINDOW_FLAGS
+        if(!replay) {
+            mncs_desktop_app__window__flags(0,key,&status,&value,0);
+            check(status);
+            bool hide=(value&1)!=0;
+            if(hide==SDL_CursorVisible() && !(hide?SDL_HideCursor():SDL_ShowCursor()))
+                SDL_Log("cursor request failed: %s",SDL_GetError());
+            if(value&2) {
+                bool fullscreen=(SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN)!=0;
+                if(!SDL_SetWindowFullscreen(window,!fullscreen))
+                    SDL_Log("fullscreen request failed: %s",SDL_GetError());
+            }
+        }
+#endif
         mncs_desktop_app__checkpoint(0,&status,&value,0);
         check(status);
         if(storage) {

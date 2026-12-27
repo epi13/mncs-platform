@@ -145,3 +145,14 @@ The main thread detaches completed callbacks before destroying their
 streams. Pause includes outgoing voices. Resume with discard drops them.
 Up to 32 outgoing streams can overlap. If every slot is busy, the adapter
 reuses the selected stream immediately without allocating another device.
+
+## Live window controls
+
+With MNCS_WINDOW_FLAGS, desktop.app.window_flags(root, key) returns an
+i64 after each live input update. Bit 0 hides the system pointer while
+the application renders its own cursor. Bit 1 requests a fullscreen
+toggle for this frame only. The provider passes the nonrepeating key
+press, or zero if none, and reads the actual SDL window state before
+toggling. Presentation changes do not resize the logical canvas.
+Unsupported requests are logged and leave the game running. Replays
+never change fullscreen or cursor visibility.
