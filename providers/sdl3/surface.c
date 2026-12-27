@@ -84,7 +84,7 @@ static SDL_AudioStream *streams[N][VOICES];
 static int last_voice[N];
 extern void mncs_engine_platform_surface__playback(int32_t,int32_t,int64_t,int32_t,int32_t,
                                                    int32_t,int32_t,int32_t*,int64_t*,uint64_t);
-static bool sound;
+static bool sound,suspended;
 // Loops own a stream per channel, independent of single-shot resources.
 enum { CHANNELS=16 };
 static int playing[CHANNELS];
@@ -100,8 +100,31 @@ static uint64_t stereo_frame(int32_t status,int64_t frame) {
     return (uint64_t)frame;
 }
 #endif
+static void transport_stream(SDL_AudioStream **slot,bool pause,bool discard) {
+    if(!*slot)return;
+    if(discard) {
+        SDL_DestroyAudioStream(*slot);
+        *slot=NULL;
+    } else if(!(pause?SDL_PauseAudioStreamDevice(*slot):SDL_ResumeAudioStreamDevice(*slot))) {
+        fail("audio transport");
+    }
+}
+static void transport(int64_t mode) {
+    if(mode<0 || mode>2)fail("audio transport mode");
+    bool pause=mode==1;
+    if(!sound || pause==suspended)return;
+    for(int i=1;i<CHANNELS;i++) {
+        transport_stream(&loops[i],pause,mode==2);
+        if(mode==2)playing[i]=0;
+    }
+    for(int i=0;i<N;i++) {
+        for(int j=0;j<VOICES;j++)transport_stream(&streams[i][j],pause,mode==2);
+        if(mode==2)last_voice[i]=0;
+    }
+    suspended=pause;
+}
 static void play(int id,int channel,int64_t value,int limit,int rate,double left,double right,double b0,double a1) {
-    if(!sound)return;
+    if(!sound || suspended)return;
     if(channel<0 || channel>=CHANNELS || value<0 || value>1000001)fail("audio command");
     float gain=value?(float)(value-1)/1000000.0f:1.0f;
     int queued=loops[channel]?SDL_GetAudioStreamQueued(loops[channel]):0;
@@ -200,6 +223,7 @@ static bool dispatch(int64_t address,bool *running) {
     SDL_FRect dst={p[10].d,p[11].d,p[9].d,p[1].d};
     if(kind==0)return false;
     if(kind==1)return true;
+    if(kind==8){transport(p[8].i);return true;}
     if(kind==7){*running=false;return false;}
     if((kind==3||kind==4||kind==6)&&(id<1||id>=N||!resources[id]))fail("unbound resource");
     if(kind==2) {

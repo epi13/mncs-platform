@@ -72,6 +72,11 @@ the signed value field as clockwise millidegrees. Rotation uses the bottom
 center of the destination rectangle. Every draw resets texture alpha,
 including ordinary full-opacity sprites sharing a cached atlas.
 
+Transport (kind 8) precedes sound commands. Value 1 suspends all loop
+and one-shot stream devices. Value 0 resumes those same queues. Value 2
+discards suspended streams when leaving a scene. Repeated states are
+idempotent. Sound commands are ignored during suspension.
+
 Sound commands use sx as the channel and value as gain in millionths plus
 one. A zero value keeps the original full-volume one-shot convention.
 The engine.platform.surface playback callback is required. It selects
