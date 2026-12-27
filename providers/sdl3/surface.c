@@ -22,6 +22,18 @@ extern void mncs_desktop_app__input(uint64_t,double,double,double,int32_t,int32_
 extern void mncs_desktop_app__draw(uint64_t,int32_t,int32_t*,int64_t*,uint64_t);
 extern void mncs_desktop_app__inspect(uint64_t,int32_t,int32_t*,int64_t*,uint64_t);
 
+#ifndef MNCS_CHECKPOINT_WORDS
+#define MNCS_CHECKPOINT_WORDS 1
+#endif
+#if MNCS_CHECKPOINT_WORDS < 1 || MNCS_CHECKPOINT_WORDS > 128
+#error Invalid checkpoint size
+#endif
+#if MNCS_CHECKPOINT_WORDS > 1
+extern void mncs_desktop_app__restore__word(uint64_t,int32_t,int64_t,int32_t*,int64_t*,uint64_t);
+extern void mncs_desktop_app__save__word(uint64_t,int32_t,int32_t*,int64_t*,uint64_t);
+#endif
+typedef struct { int64_t words[MNCS_CHECKPOINT_WORDS]; } Checkpoint;
+
 static void fail(const char *msg) {
     fprintf(stderr,"surface: %s (%s)\n",msg,SDL_GetError());
     exit(1);
@@ -147,24 +159,25 @@ static void snapshot(const char *path) {
     if(!s||!SDL_SaveBMP(s,path))fail("snapshot");
     SDL_DestroySurface(s);
 }
-// The linked program owns all meanings of this opaque word. The provider
-// supplies an application-private path and commits changes by rename.
-static int64_t read_word(const char *path) {
-    if(!path)return 0;
+// The application owns the payload. The original one-word format is
+// a valid prefix of an extended checkpoint with a zero-filled tail.
+static Checkpoint read_checkpoint(const char *path) {
+    Checkpoint data={0};
+    if(!path)return data;
     FILE *file=fopen(path,"rb");
-    if(!file){if(errno!=ENOENT)fail("read checkpoint");return 0;}
-    int64_t value;
-    bool valid=fread(&value,sizeof value,1,file)==1 && fgetc(file)==EOF && !ferror(file);
+    if(!file){if(errno!=ENOENT)fail("read checkpoint");return data;}
+    size_t n=fread(data.words,1,sizeof data.words,file);
+    bool valid=(n==sizeof(int64_t)||n==sizeof data.words) && fgetc(file)==EOF && !ferror(file);
     fclose(file);
     if(!valid)fail("invalid checkpoint length");
-    return value;
+    return data;
 }
-static void write_word(const char *path,int64_t value) {
+static void write_checkpoint(const char *path,const Checkpoint *data) {
     char temp[4096];
     if(snprintf(temp,sizeof temp,"%s.%ld.tmp",path,(long)getpid())>=(int)sizeof temp)fail("checkpoint path");
     FILE *file=fopen(temp,"wbx");
     if(!file)fail("open temporary checkpoint");
-    bool ok=fwrite(&value,sizeof value,1,file)==1;
+    bool ok=fwrite(data->words,sizeof data->words,1,file)==1;
     if(fclose(file)!=0 || !ok || rename(temp,path)!=0){remove(temp);fail("commit checkpoint");}
 }
 static int64_t utc_date(void) {
@@ -216,9 +229,16 @@ int main(int argc,char **argv) {
         if(!argv[4][0] || snprintf(path,sizeof path,"%s/replay-checkpoint.bin",argv[4])>=(int)sizeof path)fail("scratch directory");
         storage=path;
     }
-    int64_t saved=read_word(storage);
-    mncs_desktop_app__boot(replay?12345:(int64_t)SDL_GetPerformanceCounter(),replay?20000101:utc_date(),saved,&status,&value,0);
+    Checkpoint saved=read_checkpoint(storage);
+    mncs_desktop_app__boot(replay?12345:(int64_t)SDL_GetPerformanceCounter(),replay?20000101:utc_date(),saved.words[0],&status,&value,0);
     commit(status,value);
+#if MNCS_CHECKPOINT_WORDS > 1
+    for(int i=1;i<MNCS_CHECKPOINT_WORDS;i++) {
+        if(!saved.words[i])continue;
+        mncs_desktop_app__restore__word(0,i,saved.words[i],&status,&value,0);
+        commit(status,value);
+    }
+#endif
     bool running=true;uint64_t before=SDL_GetTicks();float x=w/2,y=h/2;
     int frame=0;
     while(running) {
@@ -249,7 +269,22 @@ int main(int argc,char **argv) {
         commit(status,value);
         mncs_desktop_app__checkpoint(0,&status,&value,0);
         check(status);
-        if(storage && value!=saved){write_word(storage,value);saved=value;}
+        if(storage) {
+            Checkpoint current={0};
+            current.words[0]=value;
+#if MNCS_CHECKPOINT_WORDS > 1
+            for(int i=1;i<MNCS_CHECKPOINT_WORDS;i++) {
+                mncs_bump=cursor;
+                mncs_desktop_app__save__word(0,i,&status,&value,0);
+                check(status);
+                current.words[i]=value;
+            }
+#endif
+            if(memcmp(current.words,saved.words,sizeof current.words)) {
+                write_checkpoint(storage,&current);
+                saved=current;
+            }
+        }
         SDL_SetRenderDrawColor(renderer,0,0,0,255);SDL_RenderClear(renderer);
         for(int i=0;i<4096;i++) {
             mncs_bump=cursor;

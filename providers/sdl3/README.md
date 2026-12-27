@@ -24,11 +24,20 @@ lines bind integer resource IDs to text or paths. Treat these as trusted
 local inputs. This provider is not a file access sandbox. MNCS_FONT can
 override the default Adwaita font. No network access is needed.
 
-Live runs load one opaque eight-byte checkpoint from checkpoint-v1.bin
+Live runs load an opaque checkpoint from checkpoint-v1.bin
 in SDL_GetPrefPath("MNCS", title). Missing data starts at zero. Changes
 replace the file by rename in the same directory. The application owns
 the bit layout. Replay uses seed 12345, date 20000101 and an empty checkpoint
 without reading or writing preferences.
+
+By default the checkpoint contains one signed 64-bit word. An application
+can compile the provider with MNCS_CHECKPOINT_WORDS between 2 and 128
+and implement save_word(root, index) and restore_word(root, index, value).
+The latter returns a new root. Word zero always uses boot and checkpoint.
+The extra words start at zero, and restore receives nonzero words in index
+order. Existing single-word files are accepted and extended on the next
+change. Other sizes are rejected before boot. A single rename commits all
+words, so a partial update never replaces the previous checkpoint.
 
 For replay, pass descriptor, event file and output BMP. Each line supplies
 delta, x, y, button and scancode. Optional sixth and seventh fields are
