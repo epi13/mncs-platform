@@ -93,6 +93,11 @@ The engine.platform.surface playback callback is required. It selects
 the stream operation from the channel, gain, previous voice and queue
 state. Channel zero starts one-shots. The sw field sets a fixed limit
 per resource from one to eight. Zero retains single-voice behavior.
+The sh field holds a one-shot fade-in duration in milliseconds. Zero
+keeps an immediate start. Link the engine surface volume and onset
+callbacks. The engine decodes the command gain and supplies one scale
+per source frame after filtering, shared by both stereo channels. The
+provider stops querying once the scale reaches unity.
 The provider allocates streams lazily and clears only the selected
 voice when the engine rotates back to it. Channels 1 through 15 maintain continuous
 playback while requested every frame, replacing their source on ID change.
