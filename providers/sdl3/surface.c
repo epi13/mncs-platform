@@ -18,7 +18,7 @@ extern unsigned char mncs_arena[];
 extern uint64_t mncs_bump;
 extern void mncs_desktop_app__boot(int64_t,int64_t,int64_t,int32_t*,int64_t*,uint64_t);
 extern void mncs_desktop_app__checkpoint(uint64_t,int32_t*,int64_t*,uint64_t);
-extern void mncs_desktop_app__update(uint64_t,double,double,double,int32_t,int32_t,int32_t*,int64_t*,uint64_t);
+extern void mncs_desktop_app__input(uint64_t,double,double,double,int32_t,int32_t,int32_t,int32_t,int32_t*,int64_t*,uint64_t);
 extern void mncs_desktop_app__draw(uint64_t,int32_t,int32_t*,int64_t*,uint64_t);
 extern void mncs_desktop_app__inspect(uint64_t,int32_t,int32_t*,int64_t*,uint64_t);
 
@@ -222,24 +222,30 @@ int main(int argc,char **argv) {
     bool running=true;uint64_t before=SDL_GetTicks();float x=w/2,y=h/2;
     int frame=0;
     while(running) {
-        int button=0,key=0;uint64_t now=SDL_GetTicks();
+        int button=0,key=0,held=0,moved=0;uint64_t now=SDL_GetTicks();
         double delta=(double)(now-before);before=now;
         if(delta>100)delta=100;
         if(replay) {
-            int n=fscanf(in,"%lf %f %f %d %d",&delta,&x,&y,&button,&key);
-            if(n==EOF)break;
-            if(n!=5 || !isfinite(delta)||delta<0||!isfinite(x)||!isfinite(y))fail("event format");
+            if(!fgets(line,sizeof line,in))break;
+            moved=1;
+            char extra;
+            int n=sscanf(line,"%lf %f %f %d %d %d %d %c",&delta,&x,&y,&button,&key,&held,&moved,&extra);
+            if((n!=5 && n!=7) || !isfinite(delta)||delta<0||!isfinite(x)||!isfinite(y)||held<0||(moved!=0&&moved!=1))fail("event format");
         } else {
             SDL_Event e;
             while(SDL_PollEvent(&e)) {
                 SDL_ConvertEventToRenderCoordinates(renderer,&e);
                 if(e.type==SDL_EVENT_QUIT) running=false;
-                if(e.type==SDL_EVENT_MOUSE_MOTION){x=e.motion.x;y=e.motion.y;}
-                if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN){x=e.button.x;y=e.button.y;button=e.button.button;break;}
+                if(e.type==SDL_EVENT_MOUSE_MOTION){moved=1;x=e.motion.x;y=e.motion.y;}
+                if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN){moved=1;x=e.button.x;y=e.button.y;button=e.button.button;break;}
                 if(e.type==SDL_EVENT_KEY_DOWN&&!e.key.repeat){key=e.key.scancode;break;}
             }
+            // USB letter scancodes A..Z followed by right, left, down, up.
+            const bool *keys=SDL_GetKeyboardState(NULL);
+            for(int i=0;i<26;i++)if(keys[SDL_SCANCODE_A+i])held|=1<<i;
+            for(int i=0;i<4;i++)if(keys[SDL_SCANCODE_RIGHT+i])held|=1<<(26+i);
         }
-        mncs_desktop_app__update(0,delta,x,y,button,key,&status,&value,0);
+        mncs_desktop_app__input(0,delta,x,y,button,key,held,moved,&status,&value,0);
         commit(status,value);
         mncs_desktop_app__checkpoint(0,&status,&value,0);
         check(status);

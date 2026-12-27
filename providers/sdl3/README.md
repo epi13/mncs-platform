@@ -7,8 +7,8 @@ Linux x86-64. It contains no simulation or game policy. The interim C ABI
 adapter is necessary because the C11 realization has no native SDL imports.
 
 The linked MNCS module desktop.app supplies boot(seed, UTC YYYYMMDD, saved),
-checkpoint(root), update(root, delta
-milliseconds, x, y, button, key), draw(root, index) and inspect(root, index).
+checkpoint(root), input(root, delta milliseconds, x, y, button, key,
+held, moved), draw(root, index) and inspect(root, index).
 Coordinates are logical pixels. Input uses SDL button IDs and scancodes,
 with zero for no press. A frame consumes at most one press. Interactive
 deltas cap at 100 ms. The display list terminates at End or Exit and may
@@ -31,7 +31,10 @@ the bit layout. Replay uses seed 12345, date 20000101 and an empty checkpoint
 without reading or writing preferences.
 
 For replay, pass descriptor, event file and output BMP. Each line supplies
-delta, x, y, button and scancode. The dummy video and audio drivers run the
+delta, x, y, button and scancode. Optional sixth and seventh fields are
+the held-key mask and pointer movement flag. Bits 0 through 25 represent
+letters A through Z and bits 26 through 29 are right, left, down and up.
+Legacy five-field rows specify no held keys and an absolute pointer event. The dummy video and audio drivers run the
 same command loop. Each trace line contains frame index, eight application
 observations and retained bytes. Invalid commands, unreadable textures,
 invalid frame budgets or runtime failures terminate with an error. Audio
