@@ -90,8 +90,15 @@ enum { CHANNELS=16 };
 static int playing[CHANNELS];
 static SDL_AudioStream *loops[CHANNELS];
 #ifdef MNCS_SPATIAL_AUDIO
-extern void mncs_engine_platform_surface__lowpass(double,double,double,double,double,double,double,
-                                                  int32_t*,int64_t*,uint64_t);
+extern void mncs_engine_platform_surface__silence(int32_t*,int64_t*,uint64_t);
+extern void mncs_engine_platform_surface__stereo(uint64_t,double,double,double,double,double,
+                                                 int32_t*,int64_t*,uint64_t);
+static uint64_t stereo_frame(int32_t status,int64_t frame) {
+    check(status);
+    if(frame<0 || (uint64_t)frame>mncs_bump || STEREO_FRAME_BYTES>mncs_bump-frame)
+        fail("stereo frame address");
+    return (uint64_t)frame;
+}
 #endif
 static void play(int id,int channel,int64_t value,int limit,int rate,double left,double right,double b0,double a1) {
     if(!sound)return;
@@ -143,7 +150,12 @@ static void play(int id,int channel,int64_t value,int limit,int rate,double left
     float block[8192];
     sf_count_t frames;
 #ifdef MNCS_SPATIAL_AUDIO
-    double x1=0,x2=0,y1=0,y2=0;
+    uint64_t frame=0;
+    if(rate) {
+        mncs_bump=cursor;
+        mncs_engine_platform_surface__silence(&status,&action,0);
+        frame=stereo_frame(status,action);
+    }
     float mono[4096];
 #else
     if(rate)fail("spatial audio not linked");
@@ -156,14 +168,19 @@ static void play(int id,int channel,int64_t value,int limit,int rate,double left
 #endif
                                4096))>0) {
 #ifdef MNCS_SPATIAL_AUDIO
-        if(rate)for(int i=0;i<frames;i++) {
-            int32_t status;int64_t bits;double sample;
-            mncs_engine_platform_surface__lowpass(mono[i],x1,x2,y1,y2,b0,a1,&status,&bits,0);
-            check(status);
-            memcpy(&sample,&bits,sizeof sample);
-            x2=x1;x1=mono[i];y2=y1;y1=sample;
-            block[2*i]=(float)(sample*left);
-            block[2*i+1]=(float)(sample*right);
+        if(rate) {
+            for(int i=0;i<frames;i++) {
+                mncs_engine_platform_surface__stereo(frame,mono[i],left,right,b0,a1,&status,&action,0);
+                frame=stereo_frame(status,action);
+                double pair[2];
+                memcpy(pair,mncs_arena+frame,sizeof pair);
+                block[2*i]=(float)pair[0];
+                block[2*i+1]=(float)pair[1];
+            }
+            // Retain just the final flat MNCS value for the next decoder block.
+            memmove(mncs_arena+cursor,mncs_arena+frame,STEREO_FRAME_BYTES);
+            frame=cursor;
+            mncs_bump=cursor+STEREO_FRAME_BYTES;
         }
 #endif
         if(!SDL_PutAudioStreamData(*slot,block,(int)frames*spec.channels*sizeof(float)))fail("queue audio");

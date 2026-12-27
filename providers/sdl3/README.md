@@ -83,11 +83,12 @@ Without this argument replay remains stateless.
 ## Spatial one-shots
 
 Compile with MNCS_SPATIAL_AUDIO to link the engine.platform.surface
-lowpass callback from the generated program. A Sound command with sy
+silence and stereo callbacks from the generated program. A Sound command with sy
 greater than zero requests mono input at that sample rate and stereo
 output. Channel zero is required. The x and y values carry the channel
 weights, width and height carry normalized filter coefficients, and
 the usual stream gain remains in value. The engine computes the
-coefficients and sample response. The adapter retains the last two
-input and output samples while decoding each clip, including at block
-boundaries. Ordinary sounds and continuous loops keep sy at zero.
+coefficients, advances filter history and weights both outputs.
+The layout generator verifies six f64 cells in StereoFrame. The adapter
+copies the first two cells to SDL as floats and keeps only the last
+frame across decoder blocks. Ordinary sounds and continuous loops keep sy at zero.
