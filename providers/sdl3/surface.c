@@ -73,7 +73,11 @@ static SDL_Renderer *renderer;
 static TTF_Font *font;
 static char *resources[N];
 static SDL_Texture *textures[N];
-static SDL_AudioStream *streams[N];
+enum { VOICES=8 };
+static SDL_AudioStream *streams[N][VOICES];
+static int last_voice[N];
+extern void mncs_engine_platform_surface__playback(int32_t,int32_t,int64_t,int32_t,int32_t,
+                                                   int32_t,int32_t,int32_t*,int64_t*,uint64_t);
 static bool sound;
 // Loops own a stream per channel, independent of single-shot resources.
 enum { CHANNELS=16 };
@@ -83,21 +87,34 @@ static SDL_AudioStream *loops[CHANNELS];
 extern void mncs_engine_platform_surface__lowpass(double,double,double,double,double,double,double,
                                                   int32_t*,int64_t*,uint64_t);
 #endif
-static void play(int id,int channel,int64_t value,int rate,double left,double right,double b0,double a1) {
+static void play(int id,int channel,int64_t value,int limit,int rate,double left,double right,double b0,double a1) {
     if(!sound)return;
     if(channel<0 || channel>=CHANNELS || value<0 || value>1000001)fail("audio command");
     float gain=value?(float)(value-1)/1000000.0f:1.0f;
-    SDL_AudioStream **slot=channel?&loops[channel]:&streams[id];
-    if(channel && *slot && (playing[channel]!=id || gain==0)) {
-        SDL_DestroyAudioStream(*slot);
-        *slot=NULL;
-    }
-    if(!gain)return;
-    if(channel && *slot) {
-        if(!SDL_SetAudioStreamGain(*slot,gain))fail("loop gain");
-        int queued=SDL_GetAudioStreamQueued(*slot);
-        if(queued<0)fail("loop queue");
-        if(queued>65536)return;
+    int queued=loops[channel]?SDL_GetAudioStreamQueued(loops[channel]):0;
+    if(queued<0)fail("loop queue");
+    int32_t status;
+    int64_t action;
+    mncs_engine_platform_surface__playback(channel,id,value,limit,last_voice[id],
+                                           playing[channel],queued,&status,&action,0);
+    check(status);
+    if(!action)return;
+    SDL_AudioStream **slot;
+    if(!channel) {
+        if(action<8 || action>=8+VOICES)fail("voice index");
+        slot=&streams[id][action-8];
+        last_voice[id]=(int)action-7;
+    } else {
+        slot=&loops[channel];
+        if(action==1 || action==4) {
+            if(*slot)SDL_DestroyAudioStream(*slot);
+            *slot=NULL;
+            playing[channel]=0;
+            if(action==1)return;
+        } else if(action==2) {
+            if(!*slot || !SDL_SetAudioStreamGain(*slot,gain))fail("loop gain");
+            return;
+        } else if(action!=3)fail("loop operation");
     }
     SF_INFO info={0};
     SNDFILE *f=sf_open(resources[id],SFM_READ,&info);
@@ -105,10 +122,18 @@ static void play(int id,int channel,int64_t value,int rate,double left,double ri
         fail("invalid audio resource");
     if(rate && (channel || info.channels!=1 || info.samplerate!=rate))fail("spatial source format");
     SDL_AudioSpec spec={SDL_AUDIO_F32,rate?2:info.channels,info.samplerate};
+    if(*slot && !channel) {
+        SDL_AudioSpec previous;
+        if(!SDL_GetAudioStreamFormat(*slot,&previous,NULL))fail("voice format");
+        if(previous.channels!=spec.channels || previous.freq!=spec.freq) {
+            SDL_DestroyAudioStream(*slot);
+            *slot=NULL;
+        }
+    }
     if(!*slot)*slot=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&spec,NULL,NULL);
     if(!*slot || !SDL_SetAudioStreamGain(*slot,gain))fail("open audio");
     if(channel)playing[channel]=id;
-    else SDL_ClearAudioStream(*slot);
+    else if(!SDL_ClearAudioStream(*slot))fail("clear voice");
     float block[8192];
     sf_count_t frames;
 #ifdef MNCS_SPATIAL_AUDIO
@@ -179,7 +204,7 @@ static bool dispatch(int64_t address,bool *running) {
         dst.w=s->w;dst.h=s->h;
         if(!t||!SDL_RenderTexture(renderer,t,NULL,&dst))fail("text");
         SDL_DestroyTexture(t);SDL_DestroySurface(s);
-    } else if(kind==6)play(id,p[6].n,p[8].i,p[7].n,p[10].d,p[11].d,p[9].d,p[1].d);
+    } else if(kind==6)play(id,p[6].n,p[8].i,p[5].n,p[7].n,p[10].d,p[11].d,p[9].d,p[1].d);
     else fail("unsupported primitive");
     return true;
 }
@@ -338,7 +363,7 @@ int main(int argc,char **argv) {
     for(int i=1;i<CHANNELS;i++)if(loops[i])SDL_DestroyAudioStream(loops[i]);
     for(int i=0;i<N;i++){
         if(textures[i])SDL_DestroyTexture(textures[i]);
-        if(streams[i])SDL_DestroyAudioStream(streams[i]);
+        for(int j=0;j<VOICES;j++)if(streams[i][j])SDL_DestroyAudioStream(streams[i][j]);
         SDL_free(resources[i]);
     }
     TTF_CloseFont(font);SDL_DestroyRenderer(renderer);SDL_DestroyWindow(window);

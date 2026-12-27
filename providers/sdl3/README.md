@@ -57,7 +57,12 @@ including ordinary full-opacity sprites sharing a cached atlas.
 
 Sound commands use sx as the channel and value as gain in millionths plus
 one. A zero value keeps the original full-volume one-shot convention.
-Channel 0 restarts a one-shot. Channels 1 through 15 maintain continuous
+The engine.platform.surface playback callback is required. It selects
+the stream operation from the channel, gain, previous voice and queue
+state. Channel zero starts one-shots. The sw field sets a fixed limit
+per resource from one to eight. Zero retains single-voice behavior.
+The provider allocates streams lazily and clears only the selected
+voice when the engine rotates back to it. Channels 1 through 15 maintain continuous
 playback while requested every frame, replacing their source on ID change.
 A gain of zero releases the channel. The provider queues another copy of
 the Ogg when 64 KiB or less remains. Long stalls can interrupt playback.
