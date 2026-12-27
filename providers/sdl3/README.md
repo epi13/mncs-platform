@@ -48,6 +48,14 @@ values start at zero. Only nonzero values are restored. Each file is
 replaced atomically, but the two writes are independent. Stateless replay
 does no file I/O for either value.
 
+With MNCS_LIVE_DATE and MNCS_DATED_WORD, a change in the UTC date
+queries save_word at index -2 before input. Zero defers the transition
+until another frame. Otherwise the provider switches checkpoint paths,
+calls restore_word at -2 with the new YYYYMMDD, then at -1 with the
+stored value (including zero for a missing file). The -2 control value
+is never stored. A replay line containing `@utc YYYYMMDD` changes the
+observed date for subsequent events without consuming a frame.
+
 For replay, pass descriptor, event file and output BMP. Each line supplies
 delta, x, y, button and scancode. Optional sixth and seventh fields are
 the held-key mask and pointer movement flag. Bits 0 through 25 represent

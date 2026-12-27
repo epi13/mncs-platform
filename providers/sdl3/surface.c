@@ -264,6 +264,17 @@ static int64_t utc_date(void) {
     if(!day)fail("read UTC date");
     return (day->tm_year+1900)*10000+(day->tm_mon+1)*100+day->tm_mday;
 }
+#ifdef MNCS_DATED_WORD
+static int64_t dated_checkpoint(char *path,size_t size,const char *storage,int64_t date) {
+    if(!storage)return 0;
+    int n=snprintf(path,size,"%s.%" PRId64,storage,date);
+    if(n<0 || (size_t)n>=size)fail("dated path");
+    return read_checkpoint(path,true).words[0];
+}
+#endif
+#if defined(MNCS_LIVE_DATE) && !defined(MNCS_DATED_WORD)
+#error "MNCS_LIVE_DATE requires MNCS_DATED_WORD"
+#endif
 int main(int argc,char **argv) {
     if(argc==1) {
         const char *base=SDL_GetBasePath();
@@ -320,16 +331,14 @@ int main(int argc,char **argv) {
 #endif
 #ifdef MNCS_DATED_WORD
     char dated[4096];
-    int64_t prior=0;
-    if(storage) {
-        int n=snprintf(dated,sizeof dated,"%s.%" PRId64,storage,date);
-        if(n<0 || n>=(int)sizeof dated)fail("dated path");
-        prior=read_checkpoint(dated,true).words[0];
-        if(prior) {
-            mncs_desktop_app__restore__word(0,-1,prior,&status,&value,0);
-            commit(status,value);
-        }
+    int64_t prior=dated_checkpoint(dated,sizeof dated,storage,date);
+    if(prior) {
+        mncs_desktop_app__restore__word(0,-1,prior,&status,&value,0);
+        commit(status,value);
     }
+#endif
+#ifdef MNCS_LIVE_DATE
+    int64_t observed=date;
 #endif
     bool running=true;uint64_t before=SDL_GetTicks();float x=w/2,y=h/2;
     int frame=0;
@@ -339,6 +348,14 @@ int main(int argc,char **argv) {
         if(delta>100)delta=100;
         if(replay) {
             if(!fgets(line,sizeof line,in))break;
+#ifdef MNCS_LIVE_DATE
+            if(!strncmp(line,"@utc ",5)) {
+                char trailing;
+                if(sscanf(line+5,"%8" SCNd64 " %c",&observed,&trailing)!=1 ||
+                   observed<10000101 || observed>99991231)fail("replay date");
+                continue;
+            }
+#endif
             moved=1;
             char extra;
             int n=sscanf(line,"%lf %f %f %d %d %d %d %c",&delta,&x,&y,&button,&key,&held,&moved,&extra);
@@ -357,6 +374,23 @@ int main(int argc,char **argv) {
             for(int i=0;i<26;i++)if(keys[SDL_SCANCODE_A+i])held|=1<<i;
             for(int i=0;i<4;i++)if(keys[SDL_SCANCODE_RIGHT+i])held|=1<<(26+i);
         }
+#ifdef MNCS_LIVE_DATE
+        if(!replay)observed=utc_date();
+        if(observed!=date) {
+            // Only the application knows when its dated state can be replaced.
+            mncs_bump=cursor;
+            mncs_desktop_app__save__word(0,-2,&status,&value,0);
+            check(status);
+            if(value) {
+                date=observed;
+                prior=dated_checkpoint(dated,sizeof dated,storage,date);
+                mncs_desktop_app__restore__word(0,-2,date,&status,&value,0);
+                commit(status,value);
+                mncs_desktop_app__restore__word(0,-1,prior,&status,&value,0);
+                commit(status,value);
+            }
+        }
+#endif
         mncs_desktop_app__input(0,delta,x,y,button,key,held,moved,&status,&value,0);
         commit(status,value);
         mncs_desktop_app__checkpoint(0,&status,&value,0);
