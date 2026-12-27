@@ -1,0 +1,63 @@
+mncs 0.19;
+
+// Native tests for durability status contracts, monotonic clock bracket
+// failure modes, and bounded Linux procfs parsing.
+module mncs.platform.durability_and_bounds_tests.v1;
+
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.platform.clock.v1 as clk;
+use mncs.platform.linux_procfs.v1 as lp;
+
+test clock_non_monotonic_bracket_fails_closed() -> (result: TestResult) {
+    let raw: clk.RawClockSample = clk.RawClockSample {
+        wall_available: true,
+        wall_unix_ns: 1700000000000000000,
+        wall_res_available: true,
+        wall_res_ns: 1,
+        wall_adjustable: true,
+        mono_available: true,
+        mono_start_ns: 5000,
+        mono_end_ns: 4000,
+        mono_res_available: true,
+        mono_res_ns: 1,
+        mono_includes_suspend: false
+    };
+    let obs: clk.ClockObservation = clk.evaluate_clock_sample(raw);
+    let ok: bool = obs.mono_status == 3 && obs.mono_reason == 2
+        && obs.elapsed_between_reads_ns == 0 && obs.collection_status == 1;
+    return from_assertion(equals_bool(true, ok, 8101));
+}
+
+test clock_zero_elapsed_monotonic_is_valid_zero() -> (result: TestResult) {
+    let raw: clk.RawClockSample = clk.RawClockSample {
+        wall_available: true,
+        wall_unix_ns: 1700000000000000000,
+        wall_res_available: true,
+        wall_res_ns: 1,
+        wall_adjustable: true,
+        mono_available: true,
+        mono_start_ns: 5000,
+        mono_end_ns: 5000,
+        mono_res_available: true,
+        mono_res_ns: 1,
+        mono_includes_suspend: false
+    };
+    let obs: clk.ClockObservation = clk.evaluate_clock_sample(raw);
+    let ok: bool = obs.mono_status == 0 && obs.elapsed_between_reads_ns == 0
+        && obs.wall_accuracy_status == 2 && obs.collection_status == 0;
+    return from_assertion(equals_bool(true, ok, 8102));
+}
+
+test procfs_loadavg_parses_valid_and_rejects_malformed() -> (result: TestResult) {
+    // "1.64 1.46 1.83 9/1903 3794839\n"
+    let valid: [byte; up_to 64] = [49, 46, 54, 52, 32, 49, 46, 52, 54, 32, 49, 46, 56, 51, 32, 57, 47, 49, 57, 48, 51, 10];
+    let bad: [byte; up_to 64] = [120, 121, 122, 10];
+    let o_ok: lp.LoadAvgObservation = lp.parse_loadavg(valid);
+    let o_bad: lp.LoadAvgObservation = lp.parse_loadavg(bad);
+    let o_empty: lp.LoadAvgObservation = lp.parse_loadavg([]);
+    let ok: bool = o_ok.status == 0 && o_ok.load1_hundredths == 164
+        && o_ok.load5_hundredths == 146 && o_ok.load15_hundredths == 183
+        && o_bad.status == 6 && o_empty.status == 3;
+    return from_assertion(equals_bool(true, ok, 8103));
+}

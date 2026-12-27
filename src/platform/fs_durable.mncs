@@ -4,19 +4,28 @@ mncs 0.19;
 //
 // Expresses bounded, capability-authorized filesystem operations over the
 // authoritative `fs_list`, `fs_read`, and `fs_write` effects (`--grant-fs`).
-// Never spells ambient pathnames; never follows symlinks (`kind == 2`);
-// separates staging, validation, file sync (`fs_sync_at`), atomic rename
-// (`fs_rename_at`), directory-edge sync (`fs_sync_at`), and read-back
-// verification so invalid replacements cannot clobber the prior valid artifact.
+//
+// Verified runtime ABI (mncs-language@f06513c):
+// - `fs_create_file` uses OS `O_CREAT | O_EXCL` (`create_new(true)`) +
+//   `O_NOFOLLOW` + root containment check; traps `InvalidRequest` on collision
+//   and `RuntimeFailure` on I/O error.
+// - `fs_sync_at` calls `file.sync_all()` AND on Unix calls `sync_all()` on
+//   both the containing directory and granted root (`dirsync:ok`); traps
+//   `RuntimeFailure` if either file or directory barrier fails.
+// - `fs_rename_at` calls POSIX `rename(2)` (atomic file replace; refuses
+//   directory targets; never follows destination symlinks).
+// - `fs_list_count` returns up to 1,024 entries (fails closed beyond 1,024).
 module mncs.platform.fs_durable.v1;
 
 // DurableOpStatus codes:
-// 0 = Ok
+// 0 = Ok (verified readback + required sync barriers executed)
 // 1 = NotFound
 // 2 = NotRegularFile (dir or symlink/other refused)
 // 3 = StaleTarget (optimistic identity/length mismatch)
 // 4 = InvalidReplacement (validation failed; prior artifact preserved)
-// 5 = ReadbackMismatch (staged or final read-back differed)
+// 5 = PrePubFailure (staged readback/write mismatch before rename; prior preserved)
+// 6 = PostPubUncertain (rename occurred, post-rename barrier/readback unverified)
+// 7 = LockHeld (exclusive lock entry already present)
 record DurableOpReceipt {
     status: u64,
     pre_generation: u64,
@@ -40,6 +49,22 @@ record JournalRecoveryReceipt {
     trailing_partial_bytes: u64,
     first_byte: u64,
     last_byte: u64
+}
+
+// Checked multi-chunk read receipt (up to 1,024 bytes).
+// status: 0 = Ok, 1 = NotFound, 2 = NotRegularFile, 4 = ExceedsBound
+record CheckedRead1024 {
+    status: u64,
+    size: u64,
+    truncated: bool,
+    data: [byte; up_to 1024]
+}
+
+// Explicit scan-bound guard so consumers never silently drop entries past a cap.
+record ScanBoundCheck {
+    ok: bool,
+    total_entries: u64,
+    consumer_limit: u64
 }
 
 fn byte_eq_at(a: [byte; up_to 64], b: [byte; up_to 64], i: u64) -> (result: bool) {
@@ -86,6 +111,76 @@ fn fs_find_entry(target: [byte; up_to 64]) -> (result: u64)
     return found;
 }
 
+// Check that the granted root's entry count does not exceed a consumer's scan limit.
+fn fs_scan_bound_check(consumer_limit: u64) -> (result: ScanBoundCheck)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+{
+    let total: u64 = fs_list_count();
+    return ScanBoundCheck {
+        ok: total <= consumer_limit && total <= 1024,
+        total_entries: total,
+        consumer_limit: consumer_limit
+    };
+}
+
+// Acquire an OS-level exclusive lock file via `fs_create_file` (`O_CREAT | O_EXCL`)
+// followed by a file+directory sync barrier. If the lock already exists, returns
+// status 7 (`LockHeld`) without overwriting; if two processes race after the
+// pre-check, the OS kernel rejects the loser's `create_new(true)` fail-closed.
+fn fs_lock_acquire(lock_name: [byte; up_to 64], holder_tag: [byte; up_to 64]) -> (result: DurableOpReceipt)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    let pre_gen: u64 = fs_generation();
+    if lock_name.len == 0 || holder_tag.len == 0 {
+        return DurableOpReceipt {
+            status: 4, pre_generation: pre_gen, post_generation: pre_gen,
+            entry_index: 1024, bytes_written: 0, sync_barriers: 0, verified_readback: false
+        };
+    }
+    let existing: u64 = fs_find_entry(lock_name);
+    if existing < 1024 {
+        return DurableOpReceipt {
+            status: 7, pre_generation: pre_gen, post_generation: pre_gen,
+            entry_index: existing, bytes_written: 0, sync_barriers: 0, verified_readback: false
+        };
+    }
+    let idx: u64 = fs_create_file(lock_name, holder_tag);
+    let sync1: u64 = fs_sync_at(idx);
+    let rb: [byte; up_to 64] = fs_read_bytes_at(idx, 0, holder_tag.len);
+    let verified: bool = bytes_eq_64(rb, holder_tag);
+    let post_gen: u64 = fs_generation();
+    return DurableOpReceipt {
+        status: select(verified && sync1 == 1, 0, 5),
+        pre_generation: pre_gen,
+        post_generation: post_gen,
+        entry_index: idx,
+        bytes_written: holder_tag.len,
+        sync_barriers: sync1,
+        verified_readback: verified
+    };
+}
+
+// Release an exclusive lock file (refuses non-regular entries).
+fn fs_lock_release(lock_name: [byte; up_to 64]) -> (ok: bool)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    let idx: u64 = fs_find_entry(lock_name);
+    if idx >= 1024 {
+        return false;
+    }
+    if fs_entry_kind_at(idx) != 0 {
+        return false;
+    }
+    let _: u64 = fs_delete_at(idx);
+    return true;
+}
+
 fn fs_read_regular_64(target: [byte; up_to 64]) -> (result: [byte; up_to 64])
     capability fs_root
     effect fs_list authorized_by fs_root
@@ -105,6 +200,148 @@ fn fs_read_regular_64(target: [byte; up_to 64]) -> (result: [byte; up_to 64])
     return fs_read_bytes_at(idx, 0, sz);
 }
 
+fn copy_chunk_64_step(dst: [byte; 64], src: [byte; up_to 1024], off: u64, n: u64, i: u64) -> (result: [byte; 64]) {
+    if i >= n || off +% i >= src.len {
+        return dst;
+    }
+    return replace(dst, i, src[off +% i]);
+}
+
+fn slice_chunk_64(src: [byte; up_to 1024], off: u64) -> (result: [byte; up_to 64]) {
+    if off >= src.len {
+        return [];
+    }
+    let rem: u64 = src.len -% off;
+    let n: u64 = select(rem <= 64, rem, 64);
+    let z: [byte; 64] = [0; 64];
+    iterate i up_to 64 carrying out: [byte; 64] = z {
+        next out = copy_chunk_64_step(out, src, off, n, i);
+    }
+    return out[0..n];
+}
+
+fn append_chunk_checked(ok: bool, idx: u64, data: [byte; up_to 1024], chunk_idx: u64) -> (result: bool)
+    capability fs_root
+    effect fs_write authorized_by fs_root
+{
+    if !ok {
+        return false;
+    }
+    let off: u64 = chunk_idx *% 64;
+    if off >= data.len {
+        return true;
+    }
+    let chunk: [byte; up_to 64] = slice_chunk_64(data, off);
+    let written: u64 = fs_append_bytes_at(idx, chunk);
+    return written == chunk.len;
+}
+
+fn verify_chunk_checked(ok: bool, idx: u64, data: [byte; up_to 1024], chunk_idx: u64) -> (result: bool)
+    capability fs_root
+    effect fs_read authorized_by fs_root
+{
+    if !ok {
+        return false;
+    }
+    let off: u64 = chunk_idx *% 64;
+    if off >= data.len {
+        return true;
+    }
+    let expected: [byte; up_to 64] = slice_chunk_64(data, off);
+    let actual: [byte; up_to 64] = fs_read_bytes_at(idx, off, expected.len);
+    return bytes_eq_64(actual, expected);
+}
+
+// Multi-chunk (up to 1,024 bytes) crash-safe atomic durable replacement:
+// - Refuses empty data (status 4) or non-regular target/tmp (status 2).
+// - Removes stale regular tmp file if present before `O_CREAT|O_EXCL` staging.
+// - Verifies every 64-byte chunk write AND byte-exact staged readback before rename
+//   (returns status 5 pre-publication failure without touching target).
+// - Issues pre-rename `fs_sync_at` (file+dir barrier), atomic `fs_rename_at`,
+//   post-rename `fs_sync_at` (file+dir barrier), and full multi-chunk readback
+//   verification (returns status 6 post-publication uncertain on mismatch).
+fn fs_durable_replace_1024(
+    target_name: [byte; up_to 64],
+    tmp_name: [byte; up_to 64],
+    data: [byte; up_to 1024]
+) -> (result: DurableOpReceipt)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    let pre_gen: u64 = fs_generation();
+    if data.len == 0 || target_name.len == 0 || tmp_name.len == 0 {
+        return DurableOpReceipt {
+            status: 4, pre_generation: pre_gen, post_generation: pre_gen,
+            entry_index: 1024, bytes_written: 0, sync_barriers: 0, verified_readback: false
+        };
+    }
+    let existing_target: u64 = fs_find_entry(target_name);
+    if existing_target < 1024 {
+        if fs_entry_kind_at(existing_target) != 0 {
+            return DurableOpReceipt {
+                status: 2, pre_generation: pre_gen, post_generation: pre_gen,
+                entry_index: existing_target, bytes_written: 0, sync_barriers: 0, verified_readback: false
+            };
+        }
+    }
+    let old_tmp: u64 = fs_find_entry(tmp_name);
+    if old_tmp < 1024 {
+        if fs_entry_kind_at(old_tmp) != 0 {
+            return DurableOpReceipt {
+                status: 2, pre_generation: pre_gen, post_generation: pre_gen,
+                entry_index: old_tmp, bytes_written: 0, sync_barriers: 0, verified_readback: false
+            };
+        }
+        let _: u64 = fs_delete_at(old_tmp);
+    }
+
+    let first: [byte; up_to 64] = slice_chunk_64(data, 0);
+    let tmp_idx: u64 = fs_create_file(tmp_name, first);
+    iterate s up_to 15 carrying write_ok: bool = true {
+        next write_ok = append_chunk_checked(write_ok, tmp_idx, data, s +% 1);
+    }
+    if !write_ok {
+        let _: u64 = fs_delete_at(tmp_idx);
+        let post_err: u64 = fs_generation();
+        return DurableOpReceipt {
+            status: 5, pre_generation: pre_gen, post_generation: post_err,
+            entry_index: 1024, bytes_written: 0, sync_barriers: 0, verified_readback: false
+        };
+    }
+    iterate r up_to 16 carrying staged_ok: bool = true {
+        next staged_ok = verify_chunk_checked(staged_ok, tmp_idx, data, r);
+    }
+    if !staged_ok {
+        let _: u64 = fs_delete_at(tmp_idx);
+        let post_err2: u64 = fs_generation();
+        return DurableOpReceipt {
+            status: 5, pre_generation: pre_gen, post_generation: post_err2,
+            entry_index: 1024, bytes_written: 0, sync_barriers: 0, verified_readback: false
+        };
+    }
+
+    let sync1: u64 = fs_sync_at(tmp_idx);
+    let final_idx: u64 = fs_rename_at(tmp_idx, target_name);
+    let sync2: u64 = fs_sync_at(final_idx);
+    iterate v up_to 16 carrying final_ok: bool = true {
+        next final_ok = verify_chunk_checked(final_ok, final_idx, data, v);
+    }
+    let post_gen: u64 = fs_generation();
+    let barriers: u64 = sync1 +% sync2;
+    let committed: bool = final_ok && barriers == 2;
+    return DurableOpReceipt {
+        status: select(committed, 0, 6),
+        pre_generation: pre_gen,
+        post_generation: post_gen,
+        entry_index: final_idx,
+        bytes_written: data.len,
+        sync_barriers: barriers,
+        verified_readback: final_ok
+    };
+}
+
 fn fs_durable_create(name: [byte; up_to 64], content: [byte; up_to 64]) -> (result: DurableOpReceipt)
     capability fs_root
     effect fs_list authorized_by fs_root
@@ -117,7 +354,7 @@ fn fs_durable_create(name: [byte; up_to 64], content: [byte; up_to 64]) -> (resu
     let readback: [byte; up_to 64] = fs_read_bytes_at(idx, 0, 64);
     let verified: bool = bytes_eq_64(readback, content);
     let post_gen: u64 = fs_generation();
-    if !verified {
+    if !verified || sync1 != 1 {
         return DurableOpReceipt {
             status: 5,
             pre_generation: pre_gen,
@@ -125,7 +362,7 @@ fn fs_durable_create(name: [byte; up_to 64], content: [byte; up_to 64]) -> (resu
             entry_index: idx,
             bytes_written: content.len,
             sync_barriers: sync1,
-            verified_readback: false
+            verified_readback: verified
         };
     }
     return DurableOpReceipt {
@@ -139,15 +376,7 @@ fn fs_durable_create(name: [byte; up_to 64], content: [byte; up_to 64]) -> (resu
     };
 }
 
-// Crash-safe atomic durable replacement:
-// 1. Optional optimistic check on existing target (refuses stale/non-regular).
-// 2. Validates replacement payload is non-empty before touching disk.
-// 3. Stages exclusive temp file `tmp_name`.
-// 4. Verifies byte-exact read-back of staged file; deletes temp on mismatch.
-// 5. Issues explicit `fs_sync_at` barrier on staged file before rename.
-// 6. Atomically replaces `target_name` via `fs_rename_at`.
-// 7. Issues post-rename `fs_sync_at` barrier (file + dir edges).
-// 8. Re-reads published target and verifies exact bytes.
+// Crash-safe atomic durable replacement (<=64B compatibility contract).
 fn fs_durable_replace(
     target_name: [byte; up_to 64],
     tmp_name: [byte; up_to 64],
@@ -233,14 +462,16 @@ fn fs_durable_replace(
     let final_readback: [byte; up_to 64] = fs_read_bytes_at(final_idx, 0, 64);
     let verified: bool = bytes_eq_64(final_readback, new_content);
     let post_gen: u64 = fs_generation();
+    let barriers: u64 = sync1 +% sync2;
+    let committed: bool = verified && barriers == 2;
 
     return DurableOpReceipt {
-        status: select(verified, 0, 5),
+        status: select(committed, 0, 6),
         pre_generation: pre_gen,
         post_generation: post_gen,
         entry_index: final_idx,
         bytes_written: new_content.len,
-        sync_barriers: sync1 + sync2,
+        sync_barriers: barriers,
         verified_readback: verified
     };
 }
@@ -288,10 +519,10 @@ fn fs_durable_append_journal(
     let refreshed: u64 = fs_find_entry(journal_name);
     let sync1: u64 = fs_sync_at(refreshed);
     let after_size: u64 = fs_entry_size_at(refreshed);
-    let verified: bool = appended == record_bytes.len && after_size == before_size + record_bytes.len;
+    let verified: bool = appended == record_bytes.len && after_size == before_size + record_bytes.len && sync1 == 1;
     let post_gen: u64 = fs_generation();
     return DurableOpReceipt {
-        status: select(verified, 0, 5),
+        status: select(verified, 0, 6),
         pre_generation: pre_gen,
         post_generation: post_gen,
         entry_index: refreshed,

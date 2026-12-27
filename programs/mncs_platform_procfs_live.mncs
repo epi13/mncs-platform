@@ -1,0 +1,46 @@
+mncs 0.19;
+
+// Live least-privilege Linux `/proc/loadavg` + wall-clock native application.
+//
+// Acquires real `/proc/loadavg` bytes via `--grant-read proc_loadavg=/proc/loadavg`
+// (zero-size Linux virtual file) and real wall-clock Unix milliseconds via
+// `--grant-time clock_cap`, parses natively in `mncs.platform.linux_procfs.v1`,
+// and emits JSON without ambient filesystem authority or host wrappers.
+module mncs.platform.procfs_live.v1;
+
+use mncs.std.application.v1 as app;
+use mncs.std.byte_writer.v1 as bw;
+use mncs.platform.linux_procfs.v1 as lp;
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability proc_loadavg
+    capability clock_cap
+    effect host_read authorized_by proc_loadavg
+    effect clock_read authorized_by clock_cap
+{
+    let raw: [byte; up_to 64] = host_read();
+    let wall_ms: u64 = clock_read();
+    let obs: lp.LoadAvgObservation = lp.parse_loadavg(raw);
+
+    let w0: bw.ByteWriter = bw.open();
+    // {"schema":"mncs.platform.linux-loadavg-live/1","wall_unix_ms":
+    let w1: bw.ByteWriter = bw.append(w0, [123, 34, 115, 99, 104, 101, 109, 97, 34, 58, 34, 109, 110, 99, 115, 46, 112, 108, 97, 116, 102, 111, 114, 109, 46, 108, 105, 110, 117, 120, 45, 108, 111, 97, 100, 97, 118, 103, 45, 108, 105, 118, 101, 47, 49, 34, 44, 34, 119, 97, 108, 108, 95, 117, 110, 105, 120, 95, 109, 115, 34, 58]);
+    let w2: bw.ByteWriter = bw.put_u64(w1, wall_ms);
+    // ,"status":
+    let w3: bw.ByteWriter = bw.append(w2, [44, 34, 115, 116, 97, 116, 117, 115, 34, 58]);
+    let w4: bw.ByteWriter = bw.put_u64(w3, obs.status);
+    // ,"load1_hundredths":
+    let w5: bw.ByteWriter = bw.append(w4, [44, 34, 108, 111, 97, 100, 49, 95, 104, 117, 110, 100, 114, 101, 100, 116, 104, 115, 34, 58]);
+    let w6: bw.ByteWriter = bw.put_u64(w5, obs.load1_hundredths);
+    // ,"load5_hundredths":
+    let w7: bw.ByteWriter = bw.append(w6, [44, 34, 108, 111, 97, 100, 53, 95, 104, 117, 110, 100, 114, 101, 100, 116, 104, 115, 34, 58]);
+    let w8: bw.ByteWriter = bw.put_u64(w7, obs.load5_hundredths);
+    // ,"load15_hundredths":
+    let w9: bw.ByteWriter = bw.append(w8, [44, 34, 108, 111, 97, 100, 49, 53, 95, 104, 117, 110, 100, 114, 101, 100, 116, 104, 115, 34, 58]);
+    let w10: bw.ByteWriter = bw.put_u64(w9, obs.load15_hundredths);
+    let w11: bw.ByteWriter = bw.append(w10, [125, 10]);
+    if obs.status != 0 {
+        return app.failure(bw.finish(w11), 3);
+    }
+    return app.success(bw.finish(w11));
+}

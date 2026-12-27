@@ -1,0 +1,87 @@
+name: Gen-10 Native CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  native-gen10:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout mncs-platform
+        uses: actions/checkout@v4
+        with:
+          path: mncs-platform
+
+      - name: Checkout mncs-language (pinned Rust CLI revision)
+        uses: actions/checkout@v4
+        with:
+          repository: epi13/mncs-language
+          ref: f06513c35583ab74258b360ca4a903d9b487f14f
+          path: mncs-language
+
+      - name: Checkout mncs-stdlib
+        uses: actions/checkout@v4
+        with:
+          repository: epi13/mncs-stdlib
+          ref: 90eaa0c5a94355ab7f3ecaf46c0f93c79d62e4b0
+          path: mncs-stdlib
+
+      - name: Checkout mncs-test
+        uses: actions/checkout@v4
+        with:
+          repository: epi13/mncs-test
+          ref: 312bb983067d60b160424fe5397e9a53b917dad5
+          path: mncs-test
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            mncs-language/target
+          key: ${{ runner.os }}-mncs-cli-f06513c35583
+
+      - name: Build mncs CLI
+        working-directory: mncs-language
+        run: cargo build --release -p mncs-cli
+
+      - name: Run all native MNCS platform test suites
+        run: |
+          set -euo pipefail
+          MNCS="$PWD/mncs-language/target/release/mncs"
+          PLAT="$PWD/mncs-platform"
+          STDLIB="$PWD/mncs-stdlib/library"
+          TEST_NATIVE="$PWD/mncs-test/native"
+          for suite in \
+            "$PLAT/tests/native/contract_tests.mncs" \
+            "$PLAT/tests/native/identity_clock_tests.mncs" \
+            "$PLAT/tests/native/observation_surface_tests.mncs" \
+            "$PLAT/tests/native/operational_capability_tests.mncs" \
+            "$PLAT/tests/native/durability_and_bounds_tests.mncs"
+          do
+            echo "=== Running $(basename "$suite") ==="
+            "$MNCS" test "$suite" \
+              --library "$PLAT/src" \
+              --library "$STDLIB" \
+              --library "$TEST_NATIVE" \
+              --step-budget 16000000 \
+              --format json | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['verdict'], d['summary']); assert d['verdict']=='PASS' and d['summary']['failed']==0 and d['summary']['passed']>0"
+          done
+
+      - name: Verify live Linux /proc/loadavg + wall-clock native app
+        run: |
+          set -euo pipefail
+          MNCS="$PWD/mncs-language/target/release/mncs"
+          PLAT="$PWD/mncs-platform"
+          "$MNCS" run-app "$PLAT/apps/mncs-platform-procfs-live.json" \
+            --library "$PLAT/src" \
+            --library "$PWD/mncs-stdlib/library" \
+            --grant-read proc_loadavg=/proc/loadavg \
+            --grant-time clock_cap | python3 -c "import sys,json; d=json.load(sys.stdin); print(d); assert d['status']==0 and d['wall_unix_ms']>1700000000000"

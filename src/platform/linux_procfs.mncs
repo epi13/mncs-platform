@@ -1,0 +1,115 @@
+mncs 0.19;
+
+// Canonical MNCS-native bounded Linux procfs observation parser
+// (`mncs.platform.linux_procfs.v1`).
+//
+// Parses raw bytes acquired via least-privilege `--grant-read` without ambient
+// pathnames, keeping observed, unavailable, and malformed states distinct.
+// Note: under read-only mncs-language@f06513c, `--grant-read` (`host_read`)
+// covers <=64-byte virtual files such as `/proc/loadavg` (even when `st_size`
+// is 0), while >4096-byte virtual files such as multi-core `/proc/stat`
+// require upstream streaming procfs support (`PLAT-LP2`).
+module mncs.platform.linux_procfs.v1;
+
+// status: 0 = observed, 3 = unavailable, 6 = malformed
+record LoadAvgObservation {
+    status: u64,
+    load1_hundredths: u64,
+    load5_hundredths: u64,
+    load15_hundredths: u64
+}
+
+record LoadTokenAcc {
+    pos: u64,
+    whole: u64,
+    frac: u64,
+    frac_digits: u64,
+    in_frac: bool,
+    digits: u64,
+    done: bool,
+    bad: bool
+}
+
+fn byte_at_64(buf: [byte; up_to 64], pos: u64) -> (result: byte) {
+    if pos >= buf.len { return 0; }
+    return buf[pos];
+}
+
+fn is_digit(b: byte) -> (result: bool) {
+    return b >= 48 && b <= 57;
+}
+
+fn load_step(acc: LoadTokenAcc, buf: [byte; up_to 64]) -> (result: LoadTokenAcc) {
+    if acc.done { return acc; }
+    if acc.pos >= buf.len {
+        return LoadTokenAcc { ..acc, done: true };
+    }
+    let ch: byte = byte_at_64(buf, acc.pos);
+    if ch == 32 || ch == 10 || ch == 9 {
+        return LoadTokenAcc { ..acc, pos: acc.pos +% 1, done: true };
+    }
+    if ch == 46 {
+        if acc.in_frac || acc.digits == 0 {
+            return LoadTokenAcc { ..acc, done: true, bad: true };
+        }
+        return LoadTokenAcc { ..acc, pos: acc.pos +% 1, in_frac: true };
+    }
+    if is_digit(ch) {
+        let d: u64 = (ch as u64) -% 48;
+        if acc.in_frac {
+            if acc.frac_digits >= 2 {
+                return LoadTokenAcc { ..acc, done: true, bad: true };
+            }
+            return LoadTokenAcc {
+                ..acc, pos: acc.pos +% 1,
+                frac: acc.frac *% 10 +% d,
+                frac_digits: acc.frac_digits +% 1
+            };
+        }
+        if acc.whole > 1000000 {
+            return LoadTokenAcc { ..acc, done: true, bad: true };
+        }
+        return LoadTokenAcc {
+            ..acc, pos: acc.pos +% 1,
+            whole: acc.whole *% 10 +% d,
+            digits: acc.digits +% 1
+        };
+    }
+    return LoadTokenAcc { ..acc, done: true, bad: true };
+}
+
+fn parse_load_token(buf: [byte; up_to 64], start: u64) -> (result: LoadTokenAcc) {
+    let init: LoadTokenAcc = LoadTokenAcc {
+        pos: start, whole: 0, frac: 0, frac_digits: 0,
+        in_frac: false, digits: 0, done: false, bad: false
+    };
+    iterate step up_to 16 carrying acc: LoadTokenAcc = init {
+        next acc = load_step(acc, buf);
+    }
+    return acc;
+}
+
+// Parse `/proc/loadavg` prefix `"<1m> <5m> <15m> ..."`, returning hundredths.
+fn parse_loadavg(buf: [byte; up_to 64]) -> (result: LoadAvgObservation) {
+    if buf.len == 0 {
+        return LoadAvgObservation { status: 3, load1_hundredths: 0, load5_hundredths: 0, load15_hundredths: 0 };
+    }
+    let t1: LoadTokenAcc = parse_load_token(buf, 0);
+    if t1.bad || t1.digits == 0 || t1.frac_digits != 2 {
+        return LoadAvgObservation { status: 6, load1_hundredths: 0, load5_hundredths: 0, load15_hundredths: 0 };
+    }
+    let t2: LoadTokenAcc = parse_load_token(buf, t1.pos);
+    if t2.bad || t2.digits == 0 || t2.frac_digits != 2 {
+        return LoadAvgObservation { status: 6, load1_hundredths: 0, load5_hundredths: 0, load15_hundredths: 0 };
+    }
+    let t3: LoadTokenAcc = parse_load_token(buf, t2.pos);
+    if t3.bad || t3.digits == 0 || t3.frac_digits != 2 {
+        return LoadAvgObservation { status: 6, load1_hundredths: 0, load5_hundredths: 0, load15_hundredths: 0 };
+    }
+    return LoadAvgObservation {
+        status: 0,
+        load1_hundredths: t1.whole *% 100 +% t1.frac,
+        load5_hundredths: t2.whole *% 100 +% t2.frac,
+        load15_hundredths: t3.whole *% 100 +% t3.frac
+    };
+}
