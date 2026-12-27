@@ -2,8 +2,10 @@
 .composite_value_contracts as $types |
 def record($name): $types[$name].record.fields // error("no record "+$name);
 def child($t):
-  if $t.record then $t.record.name
-  elif ($t.integer or $t.float or $t.finite or $t=="bool") then null
+  if $t=="bool" then null
+  elif ($t|type)!="object" then error("unsupported persistent field "+($t|tostring))
+  elif $t.record then $t.record.name
+  elif ($t.integer or $t.float or $t.finite) then null
   else error("unsupported persistent field "+($t|tostring)) end;
 def tree($name): $name, (record($name)[]|child(.[1])|select(.!=null)|tree(.));
 if .status!="PASS" then error("C11 lowering failed") else . end |
