@@ -11,7 +11,10 @@ checkpoint(root), input(root, delta milliseconds, x, y, button, key,
 held, moved), draw(root, index) and inspect(root, index).
 Coordinates are logical pixels. Input uses SDL button IDs and scancodes,
 with zero for no press. A frame consumes at most one press. Interactive
-deltas cap at 100 ms. The display list terminates at End or Exit and may
+deltas cap at 100 ms. The engine.platform.surface module supplies
+live_delta, frame_delay and held_key. The provider reads the clock and
+keyboard and applies the requested delay. Replay retains its explicit
+timing and held mask. The display list terminates at End or Exit and may
 contain at most 4096 commands. See engine.platform.surface for the Paint ABI.
 Only little-endian C11 cell layout v0.1 is supported. layout.jq projects
 the reachable App record tree from the compiler artifact. The bridge copies

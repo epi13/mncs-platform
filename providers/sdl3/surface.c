@@ -14,6 +14,9 @@
 #include <errno.h>
 #include "layout.h"
 
+extern void mncs_engine_platform_surface__live__delta(int64_t,int32_t*,int64_t*,uint64_t);
+extern void mncs_engine_platform_surface__frame__delay(int64_t,int32_t*,int64_t*,uint64_t);
+extern void mncs_engine_platform_surface__held__key(int32_t,int32_t*,int64_t*,uint64_t);
 extern unsigned char mncs_arena[];
 extern uint64_t mncs_bump;
 extern void mncs_desktop_app__boot(int64_t,int64_t,int64_t,int32_t*,int64_t*,uint64_t);
@@ -368,8 +371,7 @@ int main(int argc,char **argv) {
     int frame=0;
     while(running) {
         int button=0,key=0,held=0,moved=0;uint64_t now=SDL_GetTicks();
-        double delta=(double)(now-before);before=now;
-        if(delta>100)delta=100;
+        double delta;
         if(replay) {
             if(!fgets(line,sizeof line,in))break;
 #ifdef MNCS_LIVE_DATE
@@ -385,6 +387,10 @@ int main(int argc,char **argv) {
             int n=sscanf(line,"%lf %f %f %d %d %d %d %c",&delta,&x,&y,&button,&key,&held,&moved,&extra);
             if((n!=5 && n!=7) || !isfinite(delta)||delta<0||!isfinite(x)||!isfinite(y)||held<0||(moved!=0&&moved!=1))fail("event format");
         } else {
+            mncs_engine_platform_surface__live__delta(now-before,&status,&value,0);
+            check(status);
+            delta=(double)value;
+            before=now;
             SDL_Event e;
             while(SDL_PollEvent(&e)) {
                 SDL_ConvertEventToRenderCoordinates(renderer,&e);
@@ -393,10 +399,13 @@ int main(int argc,char **argv) {
                 if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN){moved=1;x=e.button.x;y=e.button.y;button=e.button.button;break;}
                 if(e.type==SDL_EVENT_KEY_DOWN&&!e.key.repeat){key=e.key.scancode;break;}
             }
-            // USB letter scancodes A..Z followed by right, left, down, up.
-            const bool *keys=SDL_GetKeyboardState(NULL);
-            for(int i=0;i<26;i++)if(keys[SDL_SCANCODE_A+i])held|=1<<i;
-            for(int i=0;i<4;i++)if(keys[SDL_SCANCODE_RIGHT+i])held|=1<<(26+i);
+            int count=0;
+            const bool *keys=SDL_GetKeyboardState(&count);
+            for(int i=0;i<count;i++)if(keys[i]) {
+                mncs_engine_platform_surface__held__key(i,&status,&value,0);
+                check(status);
+                held|=(int)value;
+            }
         }
 #ifdef MNCS_LIVE_DATE
         if(!replay)observed=utc_date();
@@ -462,7 +471,12 @@ int main(int argc,char **argv) {
             printf(" %zu\n",cursor);
         }
         frame++;
-        if(!replay){SDL_RenderPresent(renderer);uint64_t elapsed=SDL_GetTicks()-now;if(elapsed<16)SDL_Delay(16-elapsed);}
+        if(!replay) {
+            SDL_RenderPresent(renderer);
+            mncs_engine_platform_surface__frame__delay(SDL_GetTicks()-now,&status,&value,0);
+            check(status);
+            if(value>0)SDL_Delay((Uint32)value);
+        }
     }
     if(replay){if(!frame)fail("empty replay");snapshot(argv[3]);fclose(in);}
     for(int i=1;i<CHANNELS;i++)if(loops[i])SDL_DestroyAudioStream(loops[i]);
