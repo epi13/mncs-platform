@@ -41,6 +41,8 @@ test fs_and_process_and_net_capability_contracts() -> (result: TestResult) {
     let bad_peer: net.ConnectionRequest = net.ConnectionRequest { ..good_mtls, peer_identity_matches: false };
     let huge_buf: net.ConnectionRequest = net.ConnectionRequest { ..good_mtls, requested_buffer_bytes: 9999999 };
 
+    let unknown_mode: net.ConnectionRequest = net.ConnectionRequest { ..good_mtls, security_mode: 3 };
+    let d_unknown: net.TransportDecision = net.evaluate_connection(fabric_policy, unknown_mode);
     let d_good: net.TransportDecision = net.evaluate_connection(fabric_policy, good_mtls);
     let d_down: net.TransportDecision = net.evaluate_connection(fabric_policy, downgrade);
     let d_ca: net.TransportDecision = net.evaluate_connection(fabric_policy, bad_ca);
@@ -48,6 +50,7 @@ test fs_and_process_and_net_capability_contracts() -> (result: TestResult) {
     let d_buf: net.TransportDecision = net.evaluate_connection(fabric_policy, huge_buf);
 
     let net_ok: bool = d_good.admitted && d_good.status == 0 && d_good.effective_security_mode == 2
+        && !d_unknown.admitted && d_unknown.status == 2
         && !d_down.admitted && d_down.status == 2
         && !d_ca.admitted && d_ca.status == 4
         && !d_peer.admitted && d_peer.status == 3

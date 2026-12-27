@@ -6,8 +6,8 @@ mncs 0.19;
 // Expresses endpoint-scope authorization, TCP/Unix socket lifecycle, bounded
 // backpressure/timeouts, peer identity and certificate trust validation, and
 // fail-closed refusal of unauthenticated downgrade. Actual OS socket/TLS
-// syscalls remain replaceable provider capabilities (currently gated on
-// `net_socket` / `tls_transport` runtime effect lowering in `mncs-compiler`).
+// syscalls use a replaceable provider. The Linux C11 embedded target
+// executes next_socket_effect without extending profile 0.19 HostCall.
 module mncs.platform.net_transport.v1;
 
 // TransportKind: 1 = Tcp, 2 = UnixDomain
@@ -61,6 +61,9 @@ fn evaluate_connection(policy: EndpointPolicy, req: ConnectionRequest) -> (resul
         return TransportDecision { admitted: false, status: 5, effective_security_mode: 0 };
     }
 
+    if req.security_mode > 2 {
+        return TransportDecision { admitted: false, status: 2, effective_security_mode: 0 };
+    }
     // 3. Refuse silent downgrade to unauthenticated plaintext.
     if req.security_mode == 0 {
         if policy.require_mutual_tls || !policy.allow_plaintext_loopback || !req.is_loopback {
@@ -87,4 +90,38 @@ fn evaluate_connection(policy: EndpointPolicy, req: ConnectionRequest) -> (resul
         status: 0,
         effective_security_mode: req.security_mode
     };
+}
+
+// Host facts from an already authenticated stream. Channel 1 requires
+// chain validation AND an exact peer pin, channel 2 requires OS credentials.
+// No certificate, descriptor or key material crosses the pure entry boundary.
+fn stream_frame_status(channel: u64, peer_verified: u64, chain_verified: u64,
+                       size: u64, budget_ms: u64, limit: u64, max_ms: u64) -> (result: u64) {
+    if size == 0 || size > limit || budget_ms == 0 || budget_ms > max_ms { return 5; }
+    if peer_verified != 1 { return 3; }
+    if channel == 2 && chain_verified == 0 { return 0; }
+    if channel != 1 { return 1; }
+    if chain_verified != 1 { return 4; }
+    return 0;
+}
+
+// Embedded socket ABI v1. Zero aborts. The provider owns opaque descriptors
+// and reports completed effects. No peer-supplied data can select a grant.
+// Intent 1 dial, 2 accept, 3 receive, 4 transmit. Phase 0 initial,
+// 1 prefix complete, 2 payload complete. Commands 1..2 open the stream,
+// 3..4 transfer the prefix, 5..6 transfer the body, 7 returns a frame.
+fn next_socket_effect(channel: u64, intent: u64, phase: u64, size: u64,
+                      budget_ms: u64, limit: u64, max_ms: u64) -> (result: u64) {
+    if budget_ms == 0 || budget_ms > max_ms { return 0; }
+    if channel != 1 && channel != 2 { return 0; }
+    if intent == 1 || intent == 2 {
+        if phase == 0 && size == 0 { return intent; }
+        return 0;
+    }
+    if intent != 3 && intent != 4 { return 0; }
+    if intent == 3 && phase == 0 { return select(size == 0, 3, 0); }
+    if size == 0 || size > limit { return 0; }
+    if phase == 0 { return 4; }
+    if phase == 1 { return select(intent == 3, 5, 6); }
+    return select(phase == 2, 7, 0);
 }

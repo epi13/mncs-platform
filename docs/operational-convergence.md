@@ -15,7 +15,7 @@ Verified directly from `mncs-gen10 language-inventory`:
 | Bounded application stdio (`run-app`) | `ApplicationContext` -> `ApplicationExit` | **LIVE** (single-batch stdin/argv/env -> stdout/stderr/exit_code) | Pure logic only |
 | Clock & host read/write | `clock_read`, `host_read`, `host_write` | **LIVE** (`--grant-time`, `--grant-read`) | Refused (`HostCall` refusal) |
 | Incremental streaming stdio & event polling | *None in Profile `0.19`* | **BLOCKED** (no `stdio_read`/`stdio_write`/`event_poll` intrinsics) | **BLOCKED** |
-| TCP / Unix domain sockets & replaceable TLS | *None in Profile `0.19`* | **BLOCKED** (no `net_socket`/`tls_transport` intrinsics) | **BLOCKED** |
+| TCP / Unix domain sockets & replaceable TLS | *None in Profile `0.19`* | **BLOCKED** (no `net_socket`/`tls_transport` intrinsics) | Linux embedded C11 provider verified |
 
 ## 2. Milestone A — Native Durable Filesystem & Persistence (COMPLETE — LIVE OS EFFECTS)
 
@@ -42,7 +42,7 @@ Verified directly from `mncs-gen10 language-inventory`:
 - **Live `mncs-lsp-app` (`run-app`)** (`programs/mncs_lsp_app_live.mncs`, `apps/mncs-lsp-app.json`): processed real `Content-Length`-framed LSP `initialize` on stdin, inspected real workspace `main.mncs` via `--grant-fs`, emitted `Content-Length: 97\r\n\r\n{...}` on stdout (`exit=0`); refused malformed frame with JSON-RPC `-32700` (`exit=2`).
 - **Live `mncs-control-mcp-app` (`run-app`)** (`programs/mncs_control_mcp_app_live.mncs`, `apps/mncs-control-mcp-app.json`): handled real MCP `initialize` (`exit=0`), executed real authorized durable mutation writing `mcp-state.json` on disk (`sync_barriers=2`, `verified_readback=true`, `exit=0`), and refused unauthorized mutation with JSON-RPC `-32001` (`exit=1`).
 
-## 4. Milestone C — Network Transport Contract & 4-Surface Physical Qualification (CONTRACT + 4-SURFACE QUALIFIED; LIVE SOCKETS BLOCKED)
+## 4. Milestone C — Network Transport Contract & 4-Surface Physical Qualification (CONTRACT + 4-SURFACE QUALIFIED; PROFILE INTRINSICS BLOCKED)
 
 - **`src/platform/net_transport.mncs`** (`mncs.platform.net_transport.v1`): endpoint-scope bitmask enforcement, bounded buffer/timeout limits, mutual TLS enforcement, peer identity and CA trust verification, and fail-closed refusal of unauthenticated plaintext downgrade.
 - **Standalone ELF (`mncs.platform.net_transport.v1::evaluate_connection`)**:
@@ -66,3 +66,14 @@ Verified directly from `mncs-gen10 language-inventory`:
    - *Affected consumers*: Resident native `mncs-fabric` controller/worker replacement (live controller remains Python `0.2.0a31`), resident `MNCS-Commons` Agent Node.
 3. **Standalone Compiled Effect Lowering**:
    - *State*: `mncs-gen10` executes all 13 effects live on the research bytecode path, while `mncs-compiler` (`3d9a516`) refuses `HostCall`/effects in `c11_backend_policy.mncs` pending native machine-code emission and effect-provider ABI lowering.
+
+## Embedded Linux socket qualification
+
+The Gen-10 C11 embedded target executes the MNCS socket state machine through
+the [Linux socket provider](https://github.com/epi13/mncs-compiler/blob/main/docs/embedded-sockets.md).
+It supports numeric TCP endpoints with mutual TLS and exact peer pins, local
+same-UID Unix sockets, socket activation, monotonic timeouts and bounded polling.
+The provider owns system calls and opaque keys. The native entry directs
+connect, accept, prefix, payload and completion commands. A zero command closes
+the stream. The provider refuses phase or direction mismatches independently.
+This path does not change the general profile 0.19 effect inventory.
