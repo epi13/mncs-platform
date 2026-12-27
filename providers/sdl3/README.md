@@ -1,0 +1,32 @@
+# Experimental SDL3 surface provider
+
+The Alaska Duck Hunt native application needs a window, monotonic deltas,
+pointer and key events, texture and font rendering, and decoded sound.
+This provider binds those facilities for a trusted local application on
+Linux x86-64. It contains no simulation or game policy. The interim C ABI
+adapter is necessary because the C11 realization has no native SDL imports.
+
+The linked MNCS module desktop.app supplies start(seed), update(root, delta
+milliseconds, x, y, button, key), draw(root, index) and inspect(root, index).
+Coordinates are logical pixels. Input uses SDL button IDs and scancodes,
+with zero for no press. A frame consumes at most one press. Interactive
+deltas cap at 100 ms. The display list terminates at End or Exit and may
+contain at most 4096 commands. See engine.platform.surface for the Paint ABI.
+Only little-endian C11 cell layout v0.1 is supported. layout.jq projects
+the reachable App record tree from the compiler artifact. The bridge copies
+that tree after each update and resets scratch allocation before each draw.
+The retained tree is bounded to 1 MiB and 64 levels. Views are rejected.
+
+The executable reads resources.txt beside itself, or a descriptor given on
+the command line. Its first line gives width, height and title. Remaining
+lines bind integer resource IDs to text or paths. Treat these as trusted
+local inputs. This provider is not a file access sandbox. MNCS_FONT can
+override the default Adwaita font. No network access is needed.
+
+For replay, pass descriptor, event file and output BMP. Each line supplies
+delta, x, y, button and scancode. The dummy video and audio drivers run the
+same command loop. Each trace line contains frame index, eight application
+observations and retained bytes. Invalid commands, unreadable textures,
+invalid frame budgets or runtime failures terminate with an error. Audio
+device initialization failure permits silent execution. An empty event file
+must fail. The consumer has a deterministic native-check target.

@@ -1,0 +1,17 @@
+# C11 cell-layout v0.1. Reject fields the native frame copier cannot relocate.
+.composite_value_contracts as $types |
+def record($name): $types[$name].record.fields // error("no record "+$name);
+def child($t):
+  if $t.record then $t.record.name
+  elif ($t.integer or $t.float or $t.finite or $t=="bool") then null
+  else error("unsupported persistent field "+($t|tostring)) end;
+def tree($name): $name, (record($name)[]|child(.[1])|select(.!=null)|tree(.));
+if .status!="PASS" then error("C11 lowering failed") else . end |
+if (record("Paint")|map(.[0]))!=["color","height","kind","resource","sh","sw","sx","sy","value","width","x","y"] then error("Paint ABI mismatch") else . end |
+([tree("App")]|unique) as $names |
+"#define ROOT_TYPE \($names|index("App"))",
+"static const int layout[][128] = {",
+($names[] as $n | record($n) as $fields |
+ if ($fields|length)>127 then error("record too large") else . end |
+ "  {"+([$fields|length]+[$fields[]|child(.[1]) as $c|if $c==null then -1 else ($names|index($c)) end]|map(tostring)|join(","))+"},"),
+"};"

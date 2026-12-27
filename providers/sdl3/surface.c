@@ -1,0 +1,209 @@
+// SDL3 platform provider for the MNCS C11 realization. No application rules.
+// Link the generated program as a separate translation unit.
+#include <SDL3/SDL.h>
+#include <SDL3_image/SDL_image.h>
+#include <SDL3_ttf/SDL_ttf.h>
+#include <sndfile.h>
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <unistd.h>
+#include "layout.h"
+
+extern unsigned char mncs_arena[];
+extern uint64_t mncs_bump;
+extern void mncs_desktop_app__start(int64_t,int32_t*,int64_t*,uint64_t);
+extern void mncs_desktop_app__update(uint64_t,double,double,double,int32_t,int32_t,int32_t*,int64_t*,uint64_t);
+extern void mncs_desktop_app__draw(uint64_t,int32_t,int32_t*,int64_t*,uint64_t);
+extern void mncs_desktop_app__inspect(uint64_t,int32_t,int32_t*,int64_t*,uint64_t);
+
+static void fail(const char *msg) {
+    fprintf(stderr,"surface: %s (%s)\n",msg,SDL_GetError());
+    exit(1);
+}
+static void check(int32_t status) {
+    if(status) {fprintf(stderr,"MNCS runtime status %d\n",status);exit(1);}
+}
+// Copy only the immutable record tree reachable from the new root.
+// Slots are eight bytes, even for i32. Offset zero is valid.
+static unsigned char live[1024*1024];
+static size_t cursor;
+static uint64_t capture(uint64_t src,int type,unsigned depth) {
+    const int *fields=layout[type];
+    size_t size=8u*fields[0],dst=cursor;
+    if(depth>64 || src>mncs_bump || size>mncs_bump-src || size>sizeof live-cursor)
+        fail("invalid or oversized frame");
+    memcpy(live+dst,mncs_arena+src,size);
+    cursor+=size;
+    for(int i=0;i<fields[0];i++) if(fields[i+1]>=0) {
+        uint64_t child;
+        memcpy(&child,live+dst+8*i,8);
+        child=capture(child,fields[i+1],depth+1);
+        memcpy(live+dst+8*i,&child,8);
+    }
+    return dst;
+}
+static void commit(int32_t status,int64_t root) {
+    check(status);
+    cursor=0;
+    capture(root,ROOT_TYPE,0);
+    memcpy(mncs_arena,live,cursor);
+    mncs_bump=cursor;
+}
+
+enum { N=2048 };
+static SDL_Renderer *renderer;
+static TTF_Font *font;
+static char *resources[N];
+static SDL_Texture *textures[N];
+static SDL_AudioStream *streams[N];
+static bool sound;
+static void play(int id) {
+    if(!sound)return;
+    SF_INFO info={0};
+    SNDFILE *f=sf_open(resources[id],SFM_READ,&info);
+    if(!f || info.channels<1 || info.channels>2 || info.frames<1 || info.frames>48000*180)
+        fail("invalid audio resource");
+    SDL_AudioSpec spec={SDL_AUDIO_F32,info.channels,info.samplerate};
+    if(!streams[id])streams[id]=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&spec,NULL,NULL);
+    if(!streams[id])fail("open audio");
+    SDL_ClearAudioStream(streams[id]);
+    float block[8192];
+    sf_count_t frames;
+    while((frames=sf_readf_float(f,block,4096))>0)
+        if(!SDL_PutAudioStreamData(streams[id],block,(int)frames*info.channels*sizeof(float)))fail("queue audio");
+    sf_close(f);
+    SDL_FlushAudioStream(streams[id]);
+    SDL_ResumeAudioStreamDevice(streams[id]);
+}
+typedef union {double d; int64_t i; int32_t n;} Slot;
+static bool dispatch(int64_t address,bool *running) {
+    Slot p[12];
+    if(address<0 || (uint64_t)address>mncs_bump || sizeof p>mncs_bump-address)fail("paint address");
+    memcpy(p,mncs_arena+address,sizeof p);
+    int kind=p[2].n,id=p[3].n;
+    uint32_t c=p[0].i;
+    SDL_Color ink={c>>24,c>>16,c>>8,c};
+    SDL_FRect dst={p[10].d,p[11].d,p[9].d,p[1].d};
+    if(kind==0)return false;
+    if(kind==1)return true;
+    if(kind==7){*running=false;return false;}
+    if((kind==3||kind==4||kind==6)&&(id<1||id>=N||!resources[id]))fail("unbound resource");
+    if(kind==2) {
+        SDL_SetRenderDrawColor(renderer,ink.r,ink.g,ink.b,ink.a);
+        if(!SDL_RenderFillRect(renderer,&dst))fail("fill");
+    } else if(kind==3) {
+        if(!textures[id]) {
+            textures[id]=IMG_LoadTexture(renderer,resources[id]);
+            if(!textures[id])fail(resources[id]);
+            SDL_SetTextureScaleMode(textures[id],SDL_SCALEMODE_NEAREST);
+        }
+        SDL_FRect src={p[6].n,p[7].n,fabs((double)p[5].n),p[4].n};
+        if(!SDL_RenderTextureRotated(renderer,textures[id],src.w?&src:NULL,&dst,0,NULL,
+                                     p[5].n<0?SDL_FLIP_HORIZONTAL:SDL_FLIP_NONE))fail("texture");
+    } else if(kind==4||kind==5) {
+        char digits[32];
+        snprintf(digits,sizeof digits,"%" PRId64,p[8].i);
+        if(!TTF_SetFontSize(font,dst.h))fail("text size");
+        SDL_Surface *s=TTF_RenderText_Blended(font,kind==4?resources[id]:digits,0,ink);
+        if(!s)fail("glyphs");
+        SDL_Texture *t=SDL_CreateTextureFromSurface(renderer,s);
+        if(dst.w>0)dst.x+=(dst.w-s->w)/2;
+        dst.w=s->w;dst.h=s->h;
+        if(!t||!SDL_RenderTexture(renderer,t,NULL,&dst))fail("text");
+        SDL_DestroyTexture(t);SDL_DestroySurface(s);
+    } else if(kind==6)play(id);
+    else fail("unsupported primitive");
+    return true;
+}
+static void snapshot(const char *path) {
+    SDL_Surface *s=SDL_RenderReadPixels(renderer,NULL);
+    if(!s||!SDL_SaveBMP(s,path))fail("snapshot");
+    SDL_DestroySurface(s);
+}
+int main(int argc,char **argv) {
+    if(argc==1) {
+        const char *base=SDL_GetBasePath();
+        if(!base || chdir(base))fail("application directory");
+    }
+    if(argc!=1 && argc!=2 && argc!=4){fprintf(stderr,"usage: %s resources [events output.bmp]\n",argv[0]);return 2;}
+    bool replay=argc==4;
+    FILE *in=replay?fopen(argv[2],"r"):NULL;
+    if(replay&&!in)fail("open events");
+    FILE *list=fopen(argc==1?"resources.txt":argv[1],"r");
+    char title[256],line[1024];int w,h;
+    if(!list||fscanf(list,"%d %d %255[^\n]\n",&w,&h,title)!=3)fail("surface descriptor");
+    while(fgets(line,sizeof line,list)) {
+        int id,start=0;
+        if(sscanf(line,"%d %n",&id,&start)!=1||id<1||id>=N||resources[id])fail("resource table");
+        line[strcspn(line,"\r\n")]=0;
+        resources[id]=SDL_strdup(line+start);
+    }
+    fclose(list);
+    if(replay) {SDL_SetHint(SDL_HINT_VIDEO_DRIVER,"dummy");SDL_SetHint(SDL_HINT_AUDIO_DRIVER,"dummy");}
+    if(!SDL_Init(SDL_INIT_VIDEO)||!TTF_Init())fail("initialize");
+    sound=SDL_InitSubSystem(SDL_INIT_AUDIO);
+    SDL_Window *window=SDL_CreateWindow(title,w,h,replay?SDL_WINDOW_HIDDEN:SDL_WINDOW_RESIZABLE);
+    renderer=SDL_CreateRenderer(window,replay?"software":NULL);
+    if(!window||!renderer)fail("create surface");
+    SDL_SetRenderLogicalPresentation(renderer,w,h,SDL_LOGICAL_PRESENTATION_LETTERBOX);
+    SDL_SetRenderDrawBlendMode(renderer,SDL_BLENDMODE_BLEND);
+    const char *face=getenv("MNCS_FONT");
+    font=TTF_OpenFont(face?face:"/usr/share/fonts/adwaita-sans-fonts/AdwaitaSans-Regular.ttf",20);
+    if(!font)fail("font (set MNCS_FONT)");
+    int32_t status;int64_t value;
+    mncs_desktop_app__start(replay?12345:(int64_t)SDL_GetPerformanceCounter(),&status,&value,0);
+    commit(status,value);
+    bool running=true;uint64_t before=SDL_GetTicks();float x=w/2,y=h/2;
+    int frame=0;
+    while(running) {
+        int button=0,key=0;uint64_t now=SDL_GetTicks();
+        double delta=(double)(now-before);before=now;
+        if(delta>100)delta=100;
+        if(replay) {
+            int n=fscanf(in,"%lf %f %f %d %d",&delta,&x,&y,&button,&key);
+            if(n==EOF)break;
+            if(n!=5 || !isfinite(delta)||delta<0||!isfinite(x)||!isfinite(y))fail("event format");
+        } else {
+            SDL_Event e;
+            while(SDL_PollEvent(&e)) {
+                SDL_ConvertEventToRenderCoordinates(renderer,&e);
+                if(e.type==SDL_EVENT_QUIT) running=false;
+                if(e.type==SDL_EVENT_MOUSE_MOTION){x=e.motion.x;y=e.motion.y;}
+                if(e.type==SDL_EVENT_MOUSE_BUTTON_DOWN){x=e.button.x;y=e.button.y;button=e.button.button;break;}
+                if(e.type==SDL_EVENT_KEY_DOWN&&!e.key.repeat){key=e.key.scancode;break;}
+            }
+        }
+        mncs_desktop_app__update(0,delta,x,y,button,key,&status,&value,0);
+        commit(status,value);
+        SDL_SetRenderDrawColor(renderer,0,0,0,255);SDL_RenderClear(renderer);
+        for(int i=0;i<4096;i++) {
+            mncs_bump=cursor;
+            mncs_desktop_app__draw(0,i,&status,&value,0);
+            check(status);
+            if(!dispatch(value,&running))break;
+            if(i==4095)fail("display list did not end");
+        }
+        mncs_bump=cursor;
+        if(replay) {
+            printf("%d",frame);
+            for(int i=0;i<8;i++) {
+                mncs_desktop_app__inspect(0,i,&status,&value,0);check(status);
+                printf(" %" PRId64,value);
+            }
+            printf(" %zu\n",cursor);
+        }
+        frame++;
+        if(!replay){SDL_RenderPresent(renderer);uint64_t elapsed=SDL_GetTicks()-now;if(elapsed<16)SDL_Delay(16-elapsed);}
+    }
+    if(replay){if(!frame)fail("empty replay");snapshot(argv[3]);fclose(in);}
+    for(int i=0;i<N;i++){
+        if(textures[i])SDL_DestroyTexture(textures[i]);
+        if(streams[i])SDL_DestroyAudioStream(streams[i]);
+        SDL_free(resources[i]);
+    }
+    TTF_CloseFont(font);SDL_DestroyRenderer(renderer);SDL_DestroyWindow(window);
+    TTF_Quit();SDL_Quit();return 0;
+}
