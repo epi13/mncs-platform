@@ -41,6 +41,13 @@ word count. Missing words start at zero. All other sizes are rejected
 before boot. A single rename commits all
 words, so a partial update never replaces the previous checkpoint.
 
+With MNCS_DATED_WORD, index -1 in save_word and restore_word represents
+one independent signed 64-bit value for the UTC date passed to boot.
+The provider appends .YYYYMMDD to the selected checkpoint path. Missing
+values start at zero. Only nonzero values are restored. Each file is
+replaced atomically, but the two writes are independent. Stateless replay
+does no file I/O for either value.
+
 For replay, pass descriptor, event file and output BMP. Each line supplies
 delta, x, y, button and scancode. Optional sixth and seventh fields are
 the held-key mask and pointer movement flag. Bits 0 through 25 represent
