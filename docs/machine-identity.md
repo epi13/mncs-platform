@@ -22,7 +22,15 @@ with bounded stdin fixtures. It checks a known SHA-256 result, case
 normalization, optional newline handling, all-zero identity, malformed lengths
 and characters, and launcher rejection of input beyond 1,024 bytes.
 
-## Linux provider composition
+## Native provider
+
+`bin/mncs-platform identity` reads a bounded value from stdin. For an
+explicit directory containing a synthetic machine-id file, use
+`bin/mncs-platform identity-file --args tests/empty-args.json --grant-fs fs_root=DIR`.
+Grant only the fixture directory. The retired Linux adapter described
+below is historical and its path-opening guarantees do not apply to stdin.
+
+## Historical Linux provider composition
 
 `src/mncs_platform/machine_identity.py` provides the experimental
 `machine-identity-value/1` capability. Its registered invocation opens
@@ -81,23 +89,5 @@ safety.
 
 ## Verification
 
-Run the local test with the selected Language CLI and canonical Stdlib library:
-
-```bash
-MNCS_BIN=/path/to/mncs \
-MNCS_LIBRARY_PATH=/path/to/mncs-stdlib/library \
-python3 -m unittest discover -s tests -p test_native_machine_identity.py -v
-```
-
-The native application requires the standard modules `mncs.std.application.v1`,
-`mncs.std.json_emit.v1`, and `mncs.std.sha256.v1` from the selected library.
-The dated result, toolchain and library revisions, exact output digest, and
-known limits are recorded in
-[`evidence/2026-12-20-native-machine-identity-app.json`](../evidence/2026-12-20-native-machine-identity-app.json).
-The application-backed Linux provider, its Environment binding, bounded live
-test, and safety limits are recorded in
-[`evidence/2026-12-21-native-machine-identity-provider.json`](../evidence/2026-12-21-native-machine-identity-provider.json).
-The subprocess output and deadline bounds are verified in
-[`evidence/2026-12-21-native-machine-identity-bounded-execution.json`](../evidence/2026-12-21-native-machine-identity-bounded-execution.json).
-The shared MNCS core and root-granted filesystem experiment are recorded in
-[`evidence/2026-12-21-native-machine-identity-filesystem-experiment.json`](../evidence/2026-12-21-native-machine-identity-filesystem-experiment.json).
+Run `bin/mncs-platform identity-clock-tests --step-budget 128000000 --format json`.
+Linux CI compares both native routes against a synthetic identity fingerprint.

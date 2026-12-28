@@ -6,6 +6,23 @@
 
 > **Foundational principle:** MNCS defines the capabilities it requires. Platform providers fulfill those capabilities. MNCS Environment coordinates their use and projects relevant state to consumers.
 
+## Native launcher
+
+Install Gen-10 on PATH with sibling mncs-stdlib, mncs-test and mncs-vm
+checkouts. Run the six suites listed in `.mncs/project.json`. On Windows
+prefix launcher commands with `mncs-gen10.exe run-launcher`.
+
+```bash
+bin/mncs-platform contract-tests --step-budget 128000000 --format json
+bin/mncs-platform clock --args tests/unavailable-clock.json
+bin/mncs-platform observe --grant-read proc_loadavg=/proc/loadavg --grant-time clock_cap
+```
+
+The last command requires Linux. The clock route evaluates a supplied
+sample. Neither route supplies the retired full Linux observation record.
+The durable replace routes require an explicit filesystem grant. CI uses
+a fresh directory and checks the original files on every rejected write.
+
 ## Status
 
 **Gen-10 native MNCS implementation.** All maintained platform contracts, observation/classification semantics, surface framing rules, VM capability bindings, and verification suites are implemented in pure MNCS (`src/platform/*.mncs` and `tests/native/*.mncs`) with zero maintained host-language source code. See [docs/native-bootstrap.md](docs/native-bootstrap.md) and [evidence/gen10-native-platform-convergence-20261226.json](evidence/gen10-native-platform-convergence-20261226.json). Replaceable OS syscalls and display/audio backends remain explicit external host capabilities rather than maintained source in this repository.

@@ -1,2 +1,5 @@
 /.mncs/project-view.json
 apps/.mncs/cache/
+
+/.worktrees/
+/target/

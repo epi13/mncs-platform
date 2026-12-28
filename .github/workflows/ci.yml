@@ -1,137 +1,129 @@
-name: Gen-10 Native CI
-
+name: Native platform
 on:
   push:
-    branches: [main]
+    branches: [main, 'native/phase1-platform-*']
   pull_request:
     branches: [main]
-
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  native-gen10:
-    runs-on: ubuntu-latest
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      MNCS_NATIVE_APPLICATION_CACHE_DIR: ${{ github.workspace }}/compiler-cache
     steps:
-      - name: Checkout mncs-platform
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           path: mncs-platform
-
-      - name: Checkout mncs-language (pinned Rust CLI revision)
-        uses: actions/checkout@v4
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: epi13/mncs-stdlib
+          ref: f04c01fb8b7729b1fd00b4419b462c411f2c4413
+          path: mncs-stdlib
+          sparse-checkout: library
+          persist-credentials: false
+      - uses: actions/checkout@v6
         with:
           repository: epi13/mncs-language
           ref: f06513c35583ab74258b360ca4a903d9b487f14f
-          path: mncs-language
-
-      - name: Checkout mncs-stdlib
-        uses: actions/checkout@v4
+          path: bootstrap
+          persist-credentials: false
+      - uses: actions/checkout@v6
         with:
-          repository: epi13/mncs-stdlib
-          ref: 90eaa0c5a94355ab7f3ecaf46c0f93c79d62e4b0
-          path: mncs-stdlib
-
-      - name: Checkout mncs-test
-        uses: actions/checkout@v4
+          repository: epi13/mncs-compiler
+          ref: 9ccfdb1917e0ae05fdb7394cf05e5e25cd3d6bf4
+          path: compiler
+          sparse-checkout: bootstrap/gen10
+          persist-credentials: false
+      - name: Apply Compiler updates including drive-letter library resolution
+        working-directory: bootstrap
+        shell: bash
+        run: |
+          for patch in windows-publication owned-admission paged-observation application-stdin static-proofs native-call-files native-cache-lock inventory-closure test-receipt; do
+            git apply --cached "../compiler/bootstrap/gen10/$patch.patch"
+          done
+          git checkout-index -f -a
+      - uses: actions/checkout@v6
         with:
           repository: epi13/mncs-test
-          ref: 312bb983067d60b160424fe5397e9a53b917dad5
+          ref: 201ebfdb0b837125c7ed582daba7f9ea0a3999f6
           path: mncs-test
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo build
-        uses: actions/cache@v4
+          sparse-checkout: native
+          persist-credentials: false
+      - uses: actions/checkout@v6
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            mncs-language/target
-          key: ${{ runner.os }}-mncs-cli-f06513c35583
-
-      - name: Build mncs CLI
-        working-directory: mncs-language
-        run: cargo build --release -p mncs-cli
-
-      - name: Run all native MNCS platform test suites
+          repository: epi13/mncs-vm
+          ref: e7a2a73ca72a528742df7a70731a04d117fb529a
+          path: mncs-vm
+          sparse-checkout: src/vm
+          persist-credentials: false
+      - name: Build Gen-10
+        working-directory: bootstrap
+        run: cargo build --locked --release -p mncs-cli
+      - name: Verify native platform
+        shell: bash
+        working-directory: mncs-platform
         run: |
-          set -euo pipefail
-          MNCS="$PWD/mncs-language/target/release/mncs"
-          PLAT="$PWD/mncs-platform"
-          STDLIB="$PWD/mncs-stdlib/library"
-          TEST_NATIVE="$PWD/mncs-test/native"
-          for suite in \
-            "$PLAT/tests/native/contract_tests.mncs" \
-            "$PLAT/tests/native/identity_clock_tests.mncs" \
-            "$PLAT/tests/native/observation_surface_tests.mncs" \
-            "$PLAT/tests/native/operational_capability_tests.mncs" \
-            "$PLAT/tests/native/durability_and_bounds_tests.mncs"
-          do
-            echo "=== Running $(basename "$suite") ==="
-            "$MNCS" test "$suite" \
-              --library "$PLAT/src" \
-              --library "$STDLIB" \
-              --library "$TEST_NATIVE" \
-              --step-budget 16000000 \
-              --format json | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['verdict'], d['summary']); assert d['verdict']=='PASS' and d['summary']['failed']==0 and d['summary']['passed']>0"
-          done
-
-      - name: Verify live Linux /proc/loadavg + wall-clock native app
-        run: |
-          set -euo pipefail
-          MNCS="$PWD/mncs-language/target/release/mncs"
-          PLAT="$PWD/mncs-platform"
-          "$MNCS" run-app "$PLAT/apps/mncs-platform-procfs-live.json" \
-            --library "$PLAT/src" \
-            --library "$PWD/mncs-stdlib/library" \
-            --grant-read proc_loadavg=/proc/loadavg \
-            --grant-time clock_cap | python3 -c "import sys,json; d=json.load(sys.stdin); print(d); assert d['status']==0 and d['wall_unix_ms']>1700000000000"
-
-      - name: Verify fs_durable alias rejection, staging collision safety, and multi-chunk replace
-        run: |
-          python3 - <<'PY'
-          import json, os, shutil, subprocess, tempfile
-          MNCS = os.path.abspath("mncs-language/target/release/mncs")
-          PLAT = os.path.abspath("mncs-platform/src")
-          STDLIB = os.path.abspath("mncs-stdlib/library")
-          FSD = os.path.join(PLAT, "platform/fs_durable.mncs")
-          b = lambda s: {"sequence": {"values": [{"byte": {"value": c}} for c in (s.encode() if isinstance(s, str) else s)]}}
-          u = lambda n: {"integer": {"value": n, "type": {"bits": 64, "signed": False}}}
-          bl = lambda v: {"boolean": {"value": v}}
-          def find_rec(o):
-              if isinstance(o, dict):
-                  if "record" in o and "fields" in o["record"]: return o["record"]
-                  for v in o.values():
-                      r = find_rec(v)
-                      if r: return r
-              elif isinstance(o, list):
-                  for v in o:
-                      r = find_rec(v)
-                      if r: return r
-          def call(root, fn, args):
-              with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
-                  json.dump(args, tf); af = tf.name
-              try:
-                  r = subprocess.run([MNCS, "call", FSD, "--module", "mncs.platform.fs_durable.v1", "--function", fn, "--args", af, "--library", PLAT, "--library", STDLIB, "--grant-fs", f"fs_root={root}", "--step-budget", "16000000"], capture_output=True, text=True, check=True)
-                  rec = find_rec(json.loads(r.stdout))
-                  return {k: (v["integer"]["value"] if "integer" in v else (v["boolean"]["value"] if isinstance(v.get("boolean"), dict) else v.get("boolean"))) for k, v in rec["fields"]}
-              finally:
-                  os.unlink(af)
-          d = tempfile.mkdtemp()
-          try:
-              doc, tmp = os.path.join(d, "doc.bin"), os.path.join(d, "foreign.tmp")
-              open(doc, "wb").write(b"ORIGINAL")
-              open(tmp, "wb").write(b"FOREIGN")
-              assert call(d, "fs_durable_replace_1024", [b("doc.bin"), b("doc.bin"), b("X")])["status"] == 4
-              assert call(d, "fs_durable_replace", [b("doc.bin"), b("doc.bin"), b("X"), u(8), bl(True)])["status"] == 4
-              assert open(doc, "rb").read() == b"ORIGINAL"
-              assert call(d, "fs_durable_replace_1024", [b("doc.bin"), b("foreign.tmp"), b("X")])["status"] == 7
-              assert open(tmp, "rb").read() == b"FOREIGN"
-              for sz in (63, 64, 65, 1024):
-                  p = bytes([(i * 17 + sz) & 0xff for i in range(sz)])
-                  r = call(d, "fs_durable_replace_1024", [b("doc.bin"), b(f"s{sz}.tmp"), b(p)])
-                  assert r["status"] == 0 and r["sync_barriers"] == 2 and r["verified_readback"] is True
-                  assert open(doc, "rb").read() == p
-          finally:
-              shutil.rmtree(d, ignore_errors=True)
-          print("fs_durable alias/collision/multi-chunk regression PASSED")
-          PY
+          cli=../bootstrap/target/release/mncs
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            ln -s mncs ../bootstrap/target/release/mncs-gen10
+            export PATH="$PWD/../bootstrap/target/release:$PATH"
+            runner=()
+          else
+            runner=("$cli" run-launcher)
+          fi
+          test -z "$(git ls-files '*.rs' '*.py' '*.sh')"
+          mkdir -p target/receipts
+          if "${runner[@]}" bin/mncs-platform unknown; then exit 1; fi
+          while read -ra cmd; do
+            echo "${cmd[1]}"
+            "${runner[@]}" "${cmd[@]}" </dev/null > "target/receipts/${cmd[1]}.json"
+          done < <(jq -r '.contracts.tests[].command.argv|@tsv' .mncs/project.json | tr -d '\r')
+          jq -se 'length==6 and ([.[].summary.passed]|add)==10 and all(.[]; .verdict=="PASS" and .execution.fallback==false and .execution.host_subprocesses==0 and .summary.passed==.selection.available_test_count)' target/receipts/*-tests.json
+          "${runner[@]}" bin/mncs-platform clock --args tests/unavailable-clock.json | jq -e 'select(.status=="returned" and any(.call.returned[0].record.fields[]; .[0]=="collection_status" and .[1].integer.value==2))' > target/receipts/clock.json
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            mkdir target/machine
+            printf 0123456789abcdef0123456789abcdef > target/machine/machine-id
+            bin/mncs-platform identity-file --args tests/empty-args.json --grant-fs fs_root=target/machine | jq -e '.call.returned[0].sequence.values|map(.byte.value)|implode|fromjson|select(.status=="observed" and .value=="3eb1bd439947eb762998e566ccc2e099")' > target/receipts/file.json
+            printf 0123456789ABCDEF0123456789ABCDEF | bin/mncs-platform identity | jq -e 'select(.status=="observed" and .value=="3eb1bd439947eb762998e566ccc2e099")' > target/receipts/identity.json
+            for invalid in bad uninitialized; do
+              printf '%s' "$invalid" | bin/mncs-platform identity | jq -e '.status=="unavailable" and .value==null'
+            done
+            root="$PWD/target/durability"
+            mkdir "$root"
+            printf ORIGINAL > "$root/doc.bin"
+            printf FOREIGN > "$root/foreign.tmp"
+            for case_id in alias small-alias collision 63 64 65 1024; do
+              route=replace-large
+              expected=0
+              case "$case_id" in
+                alias) expected=4 ;;
+                small-alias) route=replace; expected=4 ;;
+                collision) expected=7 ;;
+              esac
+              bin/mncs-platform "$route" --args "tests/durability/$case_id.json" --step-budget 16000000 --grant-fs "fs_root=$root" |
+                jq -e --argjson status "$expected" 'select(.status=="returned") | .call.returned[0].record.fields | map({key:.[0],value:.[1]}) | from_entries |
+                  select(.status.integer.value==$status and ($status!=0 or (.sync_barriers.integer.value==2 and .verified_readback.boolean.value==true)))' > "target/receipts/$case_id.json"
+              if [[ $expected == 0 ]]; then
+                fixture="$PWD/tests/durability/$case_id.sha256"
+                (cd "$root" && sha256sum -c "$fixture")
+              else
+                printf ORIGINAL | cmp - "$root/doc.bin"
+              fi
+              printf FOREIGN | cmp - "$root/foreign.tmp"
+            done
+            bin/mncs-platform observe --grant-read proc_loadavg=/proc/loadavg --grant-time clock_cap | jq -e 'select(.status==0 and .wall_unix_ms>1700000000000)' > target/receipts/observe.json
+          fi
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: platform-${{ matrix.os }}
+          path: mncs-platform/target/receipts/*.json
+          if-no-files-found: error

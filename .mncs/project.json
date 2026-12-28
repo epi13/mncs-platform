@@ -1,11 +1,11 @@
 {
   "schema_version": "mncs-family.repository-manifest/v0alpha1",
   "repository": "mncs-platform",
-  "revision": 9,
+  "revision": 10,
   "manifest_location": "in-repository",
   "projection_inventory": ".mncs/projections.json",
   "authority": {
-    "note": "MNCS Platform owns platform-neutral capability contracts and provider boundaries. It includes experimental, read-only Linux machine and clock observation providers, a Linux machine-identity value provider that delegates validation and hashing to an MNCS application, and an experimental root-granted filesystem identity program that runs through research bytecode. The registered identity provider still uses a Python Linux file adapter. No production provider, stable API, attested identity or cross-OS portability guarantee is established."
+    "note": "Platform supplies capability contracts, bounded identity classification and explicitly granted observations."
   },
   "organization": {
     "layout": "mncs.repository-layout/1",
@@ -83,65 +83,69 @@
           "read"
         ],
         "fingerprint_sources": [
-          "src/mncs_platform/machine_identity.py",
-          "apps/platform-machine-identity.json",
-          "programs/platform-machine-identity.mncs",
-          "programs/platform-machine-identity-filesystem.mncs",
-          "programs/mncs/platform/machine_identity_core.mncs"
+          "src/platform/",
+          "apps/",
+          "programs/",
+          "bin/mncs-platform"
         ],
         "output_limit_bytes": 512,
         "invocation": {
-          "kind": "python",
-          "path": "src/mncs_platform/machine_identity.py",
-          "timeout_seconds": 20,
-          "toolchains": {
-            "MNCS_BIN": {
-              "repository": "mncs-language",
-              "path": "target/release/mncs"
-            },
-            "MNCS_LIBRARY_PATH": {
-              "repository": "mncs-stdlib",
-              "path": "library"
-            }
-          }
+          "kind": "executable",
+          "path": "bin/mncs-platform",
+          "fixed_argv": [
+            "identity"
+          ],
+          "timeout_seconds": 180
         },
-        "notes": "The registered Linux path adapter uses O_NOFOLLOW and regular-file checks; bounded value validation and SHA-256 fingerprinting run in a shared MNCS core. A separate experimental filesystem caller uses an explicit root grant through research bytecode, is capped at 4 MiB of in-memory CLI output, and is not selected by the registered invocation. The registered CLI call is limited by a 15-second deadline, a 2,000,000-step budget, and 64-byte captured application stdout; any stderr or overflow is unavailable. Not attested, unique, or cross-OS portable."
+        "notes": "Classifies bounded stdin only. No ambient file access or identity attestation."
       },
       {
         "contract": "machine-observation",
         "version": "1",
-        "kind": "bounded-read-only-machine-observation",
+        "kind": "linux-loadavg-and-clock",
         "stability": "experimental",
         "effects": [
           "read"
         ],
         "fingerprint_sources": [
-          "src/mncs_platform/linux_observe.py"
+          "src/platform/",
+          "apps/",
+          "programs/",
+          "bin/mncs-platform"
         ],
         "invocation": {
-          "kind": "python",
-          "path": "src/mncs_platform/linux_observe.py",
-          "timeout_seconds": 10
+          "kind": "executable",
+          "path": "bin/mncs-platform",
+          "fixed_argv": [
+            "observe"
+          ],
+          "timeout_seconds": 180
         },
-        "notes": "Linux provider only; identity is not attested, resource values are observations, and cross-OS portability is unproven."
+        "notes": "Explicitly grant proc_loadavg and clock_cap on Linux for a load and wall-clock sample."
       },
       {
         "contract": "clock-observation",
         "version": "1",
-        "kind": "bounded-read-only-wall-and-monotonic-clock-observation",
+        "kind": "clock-sample-evaluation",
         "stability": "experimental",
         "effects": [
           "read"
         ],
         "fingerprint_sources": [
-          "src/mncs_platform/clock_observe.py"
+          "src/platform/",
+          "apps/",
+          "programs/",
+          "bin/mncs-platform"
         ],
         "invocation": {
-          "kind": "python",
-          "path": "src/mncs_platform/clock_observe.py",
-          "timeout_seconds": 10
+          "kind": "executable",
+          "path": "bin/mncs-platform",
+          "fixed_argv": [
+            "clock"
+          ],
+          "timeout_seconds": 180
         },
-        "notes": "Linux provider only; wall-clock accuracy is unknown, monotonic samples are boot-scoped and exclude suspend, and cross-OS portability is unproven."
+        "notes": "Evaluates a caller-supplied typed clock sample. Does not acquire a clock or certify accuracy."
       }
     ],
     "consumes": [
@@ -172,187 +176,123 @@
     ],
     "tests": [
       {
-        "test": "platform-project-view-registration",
+        "test": "contract-tests",
         "covers": [
-          "documentation-projection",
-          "projection-health",
-          "mncs-platform:project-view"
-        ],
-        "obligation": "self",
-        "command": {
-          "argv": [
-            "python3",
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            "tests"
-          ],
-          "timeout_seconds": 120,
-          "toolchains": {
-            "MNCS_BIN": {
-              "repository": "mncs-language",
-              "path": "target/release/mncs"
-            },
-            "MNCS_LIBRARY_PATH": {
-              "repository": "mncs-stdlib",
-              "path": "library"
-            }
-          }
-        }
-      },
-      {
-        "test": "linux-machine-observation-live",
-        "covers": [
-          "machine-observation"
-        ],
-        "obligation": "self",
-        "command": {
-          "argv": [
-            "python3",
-            "src/mncs_platform/linux_observe.py"
-          ],
-          "timeout_seconds": 10
-        }
-      },
-      {
-        "test": "linux-machine-observation-conformance",
-        "covers": [
-          "machine-observation"
-        ],
-        "obligation": "self",
-        "command": {
-          "argv": [
-            "python3",
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            "tests",
-            "-p",
-            "test_linux_machine_observation.py"
-          ],
-          "timeout_seconds": 30
-        }
-      },
-      {
-        "test": "linux-clock-observation-live",
-        "covers": [
-          "clock-observation"
-        ],
-        "obligation": "self",
-        "command": {
-          "argv": [
-            "python3",
-            "src/mncs_platform/clock_observe.py"
-          ],
-          "timeout_seconds": 10
-        }
-      },
-      {
-        "test": "linux-clock-observation-conformance",
-        "covers": [
-          "clock-observation"
-        ],
-        "obligation": "self",
-        "command": {
-          "argv": [
-            "python3",
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            "tests",
-            "-p",
-            "test_linux_clock_observation.py"
-          ],
-          "timeout_seconds": 30
-        }
-      },
-      {
-        "test": "native-machine-identity-conformance",
-        "covers": [
-          "machine-identity-native-value",
+          "machine-observation",
           "machine-identity-value",
-          "mncs-platform:machine-identity-native"
+          "clock-observation"
         ],
         "obligation": "self",
         "command": {
           "argv": [
-            "python3",
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            "tests",
-            "-p",
-            "test_native_machine_identity.py"
+            "bin/mncs-platform",
+            "contract-tests",
+            "--step-budget",
+            "128000000",
+            "--format",
+            "json"
           ],
-          "timeout_seconds": 120,
-          "toolchains": {
-            "MNCS_BIN": {
-              "repository": "mncs-language",
-              "path": "target/release/mncs"
-            },
-            "MNCS_LIBRARY_PATH": {
-              "repository": "mncs-stdlib",
-              "path": "library"
-            }
-          }
+          "timeout_seconds": 900
         }
       },
       {
-        "test": "linux-native-machine-identity-provider-conformance",
+        "test": "durability-and-bounds-tests",
         "covers": [
-          "machine-identity-value"
+          "machine-observation",
+          "machine-identity-value",
+          "clock-observation"
         ],
         "obligation": "self",
         "command": {
           "argv": [
-            "python3",
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
-            "tests",
-            "-p",
-            "test_machine_identity_provider.py"
+            "bin/mncs-platform",
+            "durability-and-bounds-tests",
+            "--step-budget",
+            "128000000",
+            "--format",
+            "json"
           ],
-          "timeout_seconds": 120,
-          "toolchains": {
-            "MNCS_BIN": {
-              "repository": "mncs-language",
-              "path": "target/release/mncs"
-            },
-            "MNCS_LIBRARY_PATH": {
-              "repository": "mncs-stdlib",
-              "path": "library"
-            }
-          }
+          "timeout_seconds": 900
         }
       },
       {
-        "test": "linux-native-machine-identity-live",
+        "test": "identity-clock-tests",
         "covers": [
-          "machine-identity-value"
+          "machine-observation",
+          "machine-identity-value",
+          "clock-observation"
         ],
         "obligation": "self",
         "command": {
           "argv": [
-            "python3",
-            "tests/check_machine_identity_live.py"
+            "bin/mncs-platform",
+            "identity-clock-tests",
+            "--step-budget",
+            "128000000",
+            "--format",
+            "json"
           ],
-          "timeout_seconds": 20,
-          "toolchains": {
-            "MNCS_BIN": {
-              "repository": "mncs-language",
-              "path": "target/release/mncs"
-            },
-            "MNCS_LIBRARY_PATH": {
-              "repository": "mncs-stdlib",
-              "path": "library"
-            }
-          }
+          "timeout_seconds": 900
+        }
+      },
+      {
+        "test": "observation-surface-tests",
+        "covers": [
+          "machine-observation",
+          "machine-identity-value",
+          "clock-observation"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-platform",
+            "observation-surface-tests",
+            "--step-budget",
+            "128000000",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 900
+        }
+      },
+      {
+        "test": "operational-capability-tests",
+        "covers": [
+          "machine-observation",
+          "machine-identity-value",
+          "clock-observation"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-platform",
+            "operational-capability-tests",
+            "--step-budget",
+            "128000000",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 900
+        }
+      },
+      {
+        "test": "vm-integration-tests",
+        "covers": [
+          "machine-observation",
+          "machine-identity-value",
+          "clock-observation"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-platform",
+            "vm-integration-tests",
+            "--step-budget",
+            "128000000",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 900
         }
       }
     ]

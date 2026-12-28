@@ -1,0 +1,63 @@
+[
+  {
+    "record": {
+      "fields": {
+        "wall_available": {
+          "boolean": {
+            "value": false
+          }
+        },
+        "wall_unix_ns": {
+          "integer": {
+            "value": 0
+          }
+        },
+        "wall_res_available": {
+          "boolean": {
+            "value": false
+          }
+        },
+        "wall_res_ns": {
+          "integer": {
+            "value": 0
+          }
+        },
+        "wall_adjustable": {
+          "boolean": {
+            "value": false
+          }
+        },
+        "mono_available": {
+          "boolean": {
+            "value": false
+          }
+        },
+        "mono_start_ns": {
+          "integer": {
+            "value": 0
+          }
+        },
+        "mono_end_ns": {
+          "integer": {
+            "value": 0
+          }
+        },
+        "mono_res_available": {
+          "boolean": {
+            "value": false
+          }
+        },
+        "mono_res_ns": {
+          "integer": {
+            "value": 0
+          }
+        },
+        "mono_includes_suspend": {
+          "boolean": {
+            "value": false
+          }
+        }
+      }
+    }
+  }
+]
