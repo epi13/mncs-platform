@@ -271,7 +271,7 @@ fn fs_durable_replace_1024(
     effect fs_write authorized_by fs_root
 {
     let pre_gen: u64 = fs_generation();
-    if data.len == 0 || target_name.len == 0 || tmp_name.len == 0 {
+    if data.len == 0 || target_name.len == 0 || tmp_name.len == 0 || bytes_eq_64(target_name, tmp_name) {
         return DurableOpReceipt {
             status: 4, pre_generation: pre_gen, post_generation: pre_gen,
             entry_index: 1024, bytes_written: 0, sync_barriers: 0, verified_readback: false
@@ -286,15 +286,14 @@ fn fs_durable_replace_1024(
             };
         }
     }
+    // Never delete a pre-existing staging entry: it may belong to another writer
+    // or represent an unrecovered interrupted write. Refuse with status 7 before mutation.
     let old_tmp: u64 = fs_find_entry(tmp_name);
     if old_tmp < 1024 {
-        if fs_entry_kind_at(old_tmp) != 0 {
-            return DurableOpReceipt {
-                status: 2, pre_generation: pre_gen, post_generation: pre_gen,
-                entry_index: old_tmp, bytes_written: 0, sync_barriers: 0, verified_readback: false
-            };
-        }
-        let _: u64 = fs_delete_at(old_tmp);
+        return DurableOpReceipt {
+            status: 7, pre_generation: pre_gen, post_generation: pre_gen,
+            entry_index: old_tmp, bytes_written: 0, sync_barriers: 0, verified_readback: false
+        };
     }
 
     let first: [byte; up_to 64] = slice_chunk_64(data, 0);
@@ -390,7 +389,7 @@ fn fs_durable_replace(
     effect fs_write authorized_by fs_root
 {
     let pre_gen: u64 = fs_generation();
-    if new_content.len == 0 {
+    if new_content.len == 0 || target_name.len == 0 || tmp_name.len == 0 || bytes_eq_64(target_name, tmp_name) {
         return DurableOpReceipt {
             status: 4,
             pre_generation: pre_gen,
@@ -403,6 +402,19 @@ fn fs_durable_replace(
     }
 
     let existing: u64 = fs_find_entry(target_name);
+    if existing < 1024 {
+        if fs_entry_kind_at(existing) != 0 {
+            return DurableOpReceipt {
+                status: 2,
+                pre_generation: pre_gen,
+                post_generation: pre_gen,
+                entry_index: existing,
+                bytes_written: 0,
+                sync_barriers: 0,
+                verified_readback: false
+            };
+        }
+    }
     if require_prev {
         if existing >= 1024 {
             return DurableOpReceipt {
@@ -410,17 +422,6 @@ fn fs_durable_replace(
                 pre_generation: pre_gen,
                 post_generation: pre_gen,
                 entry_index: 1024,
-                bytes_written: 0,
-                sync_barriers: 0,
-                verified_readback: false
-            };
-        }
-        if fs_entry_kind_at(existing) != 0 {
-            return DurableOpReceipt {
-                status: 2,
-                pre_generation: pre_gen,
-                post_generation: pre_gen,
-                entry_index: existing,
                 bytes_written: 0,
                 sync_barriers: 0,
                 verified_readback: false
@@ -438,6 +439,18 @@ fn fs_durable_replace(
                 verified_readback: false
             };
         }
+    }
+    let old_tmp: u64 = fs_find_entry(tmp_name);
+    if old_tmp < 1024 {
+        return DurableOpReceipt {
+            status: 7,
+            pre_generation: pre_gen,
+            post_generation: pre_gen,
+            entry_index: old_tmp,
+            bytes_written: 0,
+            sync_barriers: 0,
+            verified_readback: false
+        };
     }
 
     let tmp_idx: u64 = fs_create_file(tmp_name, new_content);
