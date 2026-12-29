@@ -42,6 +42,8 @@ def execute(command):
     )
     if mapped:
         if result.stdout != expected:
+            if ieee and not args.provider:
+                raise ValueError("device disagreed with MNCS reference")
             raise SystemExit("invalid map result")
         return result.stdout
     if (
@@ -77,7 +79,7 @@ def automatic():
     cl = args.bundle / "product-cl"
     if not mapped and cl.is_file():
         candidates.append((5, [cl.resolve()]))
-    if Path("/sys/bus/platform/drivers/vc4-drm").exists():
+    if not ieee and Path("/sys/bus/platform/drivers/vc4-drm").exists():
         candidates.append((6, [sys.executable, str(args.bundle / "vc4.py")]))
     while candidates:
         index = invoke("choose", bytes(kind for kind, _ in candidates))["Integer"][
@@ -88,7 +90,7 @@ def automatic():
         _, command = candidates.pop(index)
         try:
             return execute(command)
-        except (OSError, subprocess.SubprocessError) as error:
+        except (OSError, subprocess.SubprocessError, ValueError) as error:
             print("Device failed", error, file=sys.stderr)
     if args.require_gpu:
         raise SystemExit(69)
@@ -119,12 +121,32 @@ packet = sys.stdin.buffer.read(2050)
 if not packet or len(packet) > 2049:
     raise SystemExit(64)
 fold = (args.bundle / "fold.bin").exists()
-if fold and (args.bundle / "map.bin").exists():
+ieee = (args.bundle / "ieee4.spv").exists()
+if sum([ieee, fold, (args.bundle / "map.bin").exists()]) > 1:
     raise SystemExit("ambiguous compute bundle")
 assets = (
-    ("fold.bin", "fold.frag", "fold.vert", "fold_wire.py", "cpu.json", "source.json")
-    if fold
-    else ("map.bin", "map.glsl", "cpu.json", "source.json")
+    (
+        "ieee4.spv",
+        "ieee8.spv",
+        "strict4.spv",
+        "strict8.spv",
+        "promoted.spv",
+        "ieee_wire.py",
+        "cpu.json",
+    )
+    if ieee
+    else (
+        (
+            "fold.bin",
+            "fold.frag",
+            "fold.vert",
+            "fold_wire.py",
+            "cpu.json",
+            "source.json",
+        )
+        if fold
+        else ("map.bin", "map.glsl", "cpu.json", "source.json")
+    )
 )
 parts = [(args.bundle / name).is_file() for name in assets]
 if any(parts) and not all(parts):

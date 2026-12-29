@@ -153,7 +153,11 @@ def invoke(vm, root, fn, *values, module="mncs.compiler.gpu_map.v1"):
 
 
 def reference(vm, root, packet):
-    if (root / "fold.bin").exists():
+    if (root / "ieee4.spv").exists():
+        if len(packet) > 2048:
+            raise ValueError("oversize program")
+        result = invoke(vm, root, "cpu", packet, module="mncs.compiler.gpu_ieee.v1")
+    elif (root / "fold.bin").exists():
         result = invoke(
             vm,
             root,

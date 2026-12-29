@@ -24,7 +24,16 @@ def dispatch(client, root, worker, packet, device):
             if (root / "fold.bin").exists()
             else ("map.glsl",)
         )
-        for name in ("vulkan.py", "product.spv", "vc4.py", "device_job.py", *extra):
+        if (root / "ieee4.spv").exists():
+            extra = (
+                "ieee_wire.py",
+                "ieee4.spv",
+                f"strict{packet[0]}.spv",
+                "ieee8.spv" if packet[0] == 8 else "promoted.spv",
+            )
+        else:
+            extra = ("product.spv", "vc4.py", *extra)
+        for name in ("vulkan.py", "device_job.py", *extra):
             shutil.copyfile(root / name, folder / name)
         (folder / "input.bin").write_bytes(packet)
         (folder / "target.json").write_text(json.dumps(device))
@@ -126,6 +135,15 @@ def run(root, vm, workers, packet, expected):
                     0,
                 ]
             )
+        ieee = (root / "ieee4.spv").exists()
+        if ieee:
+            w = packet[0]
+            probe = (
+                bytes([w, 1, 2, 2, 1, 0, 1, 2, 0, 0, 0, 0])
+                + bytes(w)
+                + (1).to_bytes(w, "little") * 2
+                + bytes(5 * w)
+            )
         answer = reference(vm, root, probe)
         current = sessions(client, workers)
         candidates = []
@@ -133,6 +151,9 @@ def run(root, vm, workers, packet, expected):
             started = time.monotonic()
             for row, data in dispatch(client, root, worker, probe, None):
                 if bytes.fromhex(data) != answer:
+                    if ieee:
+                        print("Failed precision probe", worker, row, file=sys.stderr)
+                        continue
                     raise SystemExit("incorrect GPU probe on " + worker)
                 candidates.append((worker, row, started))
         active = sessions(client, workers)
@@ -140,9 +161,12 @@ def run(root, vm, workers, packet, expected):
         for worker, device, started in candidates:
             age = min(255, int(time.monotonic() - started))
             rows.extend((device[1], int(active.get(worker) == current[worker]), age))
-        index = invoke(
-            vm, root, "choose_current", bytes(rows), module="mncs.fabric.gpu.v1"
-        )["Integer"]["value"]
+            if ieee:
+                rows.append(packet[0])
+        policy = ("choose_ieee", packet[:1]) if ieee else ("choose_current",)
+        index = invoke(vm, root, *policy, bytes(rows), module="mncs.fabric.gpu.v1")[
+            "Integer"
+        ]["value"]
         if index == 128:
             raise SystemExit(69)
         worker, row, started = candidates[index]

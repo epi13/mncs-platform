@@ -151,3 +151,19 @@ Licensed under [Apache License 2.0](LICENSE).
 [Compile an MNCS byte map and schedule a verified GPU worker](docs/compute.md#compile-a-scalar-function-into-a-gpu-map).
 
 [Compile conditional floating-point kernels with indexed reads, reductions and scatter](docs/compute.md#floating-point-branches-and-indexed-reductions).
+
+### IEEE compute programs
+
+Run `sh providers/compute/build-ieee.sh /tmp/ieee` with sibling Compiler, VM and Fabric checkouts, then enter the new directory. Check the manifest with `sha256sum -c SHA256SUMS`. Run `python3 check_reference.py /path/to/mncs-vm` and `python3 check_ieee.py` separately. The latter requires a physical or virtual GPU and reports unsupported widths separately. The Compiler evidence file gpu-ieee-20261228.md defines the binary format.
+
+For example, compute 1.25 + 2.5 on a GPU with the VM on PATH.
+
+```sh
+python3 -c 'import struct,sys; sys.stdout.buffer.write(bytes([4,1,2,2,1,0,1,2,0,0,0,0])+struct.pack("<8f",0,1.25,2.5,0,0,0,0,0))' | python3 run.py . --require-gpu | od -An -tf4
+```
+
+Omit --require-gpu for verified local selection with VM fallback. Use --cpu for reference only. With the Fabric client installed, --fabric-worker WORKER selects among explicitly authorized destinations by precision probe and current session. Only the elected device receives the actual input. A mismatch fails remote execution. The reference runs first, so this path targets correctness measurement and does not claim a speedup.
+
+MNCS owns bit arithmetic, branching, memory semantics, shader emission and ranking. Python still marshals buffers and calls Vulkan and Fabric. Devices advertising float controls use strict modules. Other f32 devices with shaderFloat64 use widened arithmetic and explicit tiny-value conversion. Other results also require byte-for-byte agreement. These are bounded programs with lane-local addressing.
+
+Hardware qualification on December 28 covered 11 groups per width on dev, Worker01 and Worker03 (P620 and UHD 630 each), plus the Windows RTX 4060 Laptop GPU. Windows Intel UHD passed f32 and lacks shaderFloat64. Worker04 and the Alpine guest lacked a Vulkan loader. VC4 retains the GLES fold path.

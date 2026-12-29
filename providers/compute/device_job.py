@@ -18,7 +18,10 @@ try:
         rows = [row for row in json.loads(listing.stdout) if row[1] in (1, 2, 3)]
 except subprocess.TimeoutExpired:
     pass
-if Path("/sys/bus/platform/drivers/vc4-drm").exists():
+if (
+    not (root / "ieee4.spv").exists()
+    and Path("/sys/bus/platform/drivers/vc4-drm").exists()
+):
     rows.append([0, 6, "VC4"])
 answers = []
 for row in rows[:4]:

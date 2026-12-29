@@ -68,6 +68,34 @@ def create(kind, *args):
     return handle
 
 
+def instance_for_compute():
+    global controls
+    controls = False
+    if ieee and hasattr(lib, "vkEnumerateInstanceVersion"):
+        version = U()
+        vk("EnumerateInstanceVersion", ptr(version))
+        if version.value >= 0x402000:
+            app = info(0, P(), U(), P(), U(), U(0x402000))
+            instance = create(
+                "Instance", ptr(info(1, U(), ptr(app), U(), P(), U(), P()))
+            )
+            controls = True
+            return instance
+    return create("Instance", ptr(info(1, U(), P(), U(), P(), U(), P())))
+
+
+def preserves(gpu, width):
+    if not controls:
+        return False
+    floats = info(1000197000, (U * 17)())
+    props = struct(U(1000059001), ptr(floats), (Q * 512)())
+    vk("GetPhysicalDeviceProperties2", gpu, ptr(props))
+    offset = 1 if width == 4 else 2
+    return U.from_buffer(props.f2).value >= 0x402000 and all(
+        floats.f2[k + offset] for k in (2, 5, 11)
+    )
+
+
 def devices(instance):
     count = U()
     vk("EnumeratePhysicalDevices", instance, ptr(count), None)
@@ -93,15 +121,37 @@ def devices(instance):
                 break
 
 
+def supports_double(gpu):
+    # VkPhysicalDeviceFeatures::shaderFloat64, VkBool32 field 39.
+    features = (U * 55)()
+    vk("GetPhysicalDeviceFeatures", gpu, features)
+    return bool(features[39])
+
+
 def dispatch(gpu, family, packet):
     n = packet[0]
-    size = fold_layout(packet) if fold else n * n
-    count = len(packet) + size
+    enabled = P()
+    if ieee:
+        payload = upload(packet)
+        size = packet[1]
+        count = len(payload)
+        strict = preserves(gpu, n)
+        promote = n == 4 and not strict and supports_double(gpu)
+        if n == 8 or promote:
+            if not supports_double(gpu):
+                raise RuntimeError("shaderFloat64 unavailable")
+            features = (U * 55)()
+            features[39] = 1
+            enabled = ptr(features)
+    else:
+        payload = packet
+        size = fold_layout(packet) if fold else n * n
+        count = len(packet) + size
     length = Q(4 * count)
     priority = c.c_float(1)
     qinfo = info(2, U(), family, U(1), ptr(priority))
     dev = create(
-        "Device", gpu, ptr(info(3, U(), U(1), ptr(qinfo), U(), P(), U(), P(), P()))
+        "Device", gpu, ptr(info(3, U(), U(1), ptr(qinfo), U(), P(), U(), P(), enabled))
     )
     try:
         queue = P()
@@ -133,7 +183,7 @@ def dispatch(gpu, family, packet):
         mapped = P()
         vk("MapMemory", dev, allocation, Q(), length, U(), ptr(mapped))
         data = (U * count).from_address(mapped.value)
-        data[: len(packet)] = packet
+        data[: len(payload)] = payload
         binding = struct(U(), U(7), U(1), U(32), P())
         layout = create(
             "DescriptorSetLayout", dev, ptr(info(32, U(), U(1), ptr(binding)))
@@ -141,8 +191,17 @@ def dispatch(gpu, family, packet):
         pl = create(
             "PipelineLayout", dev, ptr(info(30, U(), U(1), ptr(layout), U(), P()))
         )
-        code = Path(__file__).with_name("product.spv").read_bytes()
-        if len(code) % 4 or not 20 <= len(code) <= 2048:
+        module = "product.spv"
+        if ieee:
+            module = (
+                "promoted.spv"
+                if promote
+                else f"strict{n}.spv"
+                if strict
+                else f"ieee{n}.spv"
+            )
+        code = Path(__file__).with_name(module).read_bytes()
+        if len(code) % 4 or not 20 <= len(code) <= 8192:
             raise RuntimeError("invalid module length")
         words = (U * (len(code) // 4)).from_buffer_copy(code)
         shader = create(
@@ -192,9 +251,13 @@ def dispatch(gpu, family, packet):
         vk("QueueSubmit", queue, U(1), ptr(submit), None)
         vk("QueueWaitIdle", queue)
         result = (
-            c.string_at(mapped.value + 4 * len(packet), 4 * size)
-            if fold
-            else bytes(data[len(packet) :])
+            download(data, n, size)
+            if ieee
+            else (
+                c.string_at(mapped.value + 4 * len(packet), 4 * size)
+                if fold
+                else bytes(data[len(packet) :])
+            )
         )
         vk("UnmapMemory", dev, allocation)
         for kind, handle in [
@@ -217,6 +280,10 @@ def words_as_ptr(words):
     return c.cast(words, c.POINTER(U))
 
 
+ieee = Path(__file__).with_name("ieee4.spv").is_file()
+if ieee:
+    from ieee_wire import download, upload
+
 fold = Path(__file__).with_name("fold.bin").is_file()
 if fold:
     from fold_wire import layout as fold_layout
@@ -226,7 +293,9 @@ def main():
     args = sys.argv[1:]
     if args != ["--list"]:
         packet = sys.stdin.buffer.read(2050)
-        if fold:
+        if ieee:
+            upload(packet)
+        elif fold:
             fold_layout(packet)
         elif (
             not packet
@@ -234,7 +303,7 @@ def main():
             or len(packet) != 1 + 2 * packet[0] ** 2
         ):
             return 64
-    instance = create("Instance", ptr(info(1, U(), P(), U(), P(), U(), P())))
+    instance = instance_for_compute()
     try:
         rows = list(devices(instance))
         if args == ["--list"]:
