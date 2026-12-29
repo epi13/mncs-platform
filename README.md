@@ -25,7 +25,7 @@ a fresh directory and checks the original files on every rejected write.
 
 ## Status
 
-**Gen-10 native MNCS implementation.** All maintained platform contracts, observation/classification semantics, surface framing rules, VM capability bindings, and verification suites are implemented in pure MNCS (`src/platform/*.mncs` and `tests/native/*.mncs`) with zero maintained host-language source code. See [docs/native-bootstrap.md](docs/native-bootstrap.md) and [evidence/gen10-native-platform-convergence-20261226.json](evidence/gen10-native-platform-convergence-20261226.json). Replaceable OS syscalls and display/audio backends remain explicit external host capabilities rather than maintained source in this repository.
+**Gen-10 native MNCS implementation.** All maintained platform contracts, observation/classification semantics, surface framing rules, VM capability bindings, and verification suites are implemented in pure MNCS (`src/platform/*.mncs` and `tests/native/*.mncs`) without host-language code in those native paths. The [experimental compute providers](docs/compute.md) use Python and shell adapters in `providers/compute/` and a Python integration harness in `tests/compute_provider.py`. See [docs/native-bootstrap.md](docs/native-bootstrap.md) and [evidence/gen10-native-platform-convergence-20261226.json](evidence/gen10-native-platform-convergence-20261226.json). Replaceable OS syscalls and display/audio backends remain explicit external host capabilities rather than maintained source in this repository.
 
 An MNCS application now validates and fingerprints a machine-ID value from a
 single bounded stdin view. Its conformance test covers canonicalization,
