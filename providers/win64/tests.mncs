@@ -4,6 +4,7 @@ use mncs.test.assertions;
 use mncs.test.suite;
 use mncs.platform.win_console.v1 as console;
 use mncs.platform.win_image.v1 as image;
+use mncs.platform.win_pipe.v1 as pipe;
 use mncs.platform.win_abi.v1 as abi;
 
 test bounded_code_and_imports() -> (result: TestResult) {
@@ -31,4 +32,16 @@ test private_console_fixture() -> (result: TestResult) {
         && p[2044] == 79 && p[2046] == 23 && p[2377] == 32
         && p[2100] == 1 && p[2104] == 1 && p[2114] == 5 && p[2116] == 8
         && p[2134] == 33 && p[2136] == 16 && p[2154] == 19 && p[2174] == 17,32003));
+}
+
+test worker_pipe_is_bounded_and_separate() -> (result: TestResult) {
+    let p: [byte;4096] = pipe.data(console.data());
+    let header: [byte;4096] = pipe.header();
+    let start: abi.Code = pipe.capture(abi.start());
+    let valid: abi.Code = pipe.send(start,2600,964);
+    let outside: abi.Code = pipe.send(start,3200,964);
+    let empty: abi.Code = pipe.send(start,2600,0);
+    return from_assertion(equals_bool(true,header[364] == 224 && p[456] == 80
+        && p[464] == 120 && p[712] == 80 && p[720] == 120 && p[472] == 0
+        && p[728] == 0 && valid.ok && !outside.ok && !empty.ok,32004));
 }

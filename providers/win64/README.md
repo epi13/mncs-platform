@@ -54,3 +54,17 @@ before opening the record or assigning the job can leave no record.
 Reject incomplete observations. The fixture is deliberately fixed.
 Passing image and layout tests alone does not qualify Windows execution
 or authorize a Fabric worker to advertise a capability.
+
+## Supervisor result pipe
+
+The optional win_pipe module extends the console image with GetStdHandle
+and GetFileType. Use pipe.header and pipe.data together. Capture stdout
+before allocating the console. Stage 80 refuses non-pipe handles and
+stage 81 refuses a failure to clear inheritance. The worker must give the
+image a dedicated stdout pipe and no other inheritable resources. The
+editor receives only the private console handles. A failed or short write
+returns stages 82 or 83. Accept output only after EOF and a zero exit.
+
+The extension leaves the standalone qualification image unchanged. Its
+worker consumer is mncs-fabric/providers/win64. Its result format and
+operation selection belong to Fabric.
