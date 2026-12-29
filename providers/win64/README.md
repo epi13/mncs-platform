@@ -45,7 +45,7 @@ All counters are little endian DWORDs unless specified. The record contains
 * 424, 432, 440, 448 — four 64-bit millisecond ticks for launch, edit,
   quit and exit.
 * 456, 468 — initial file bytes and length. 472 holds a best-effort
-  480-character console excerpt for diagnosis.
+  480-character excerpt from rows 1–2 and 15–18 for diagnosis.
 
 Stages 10–14 and 72–78 concern files, 15–27 console or path setup,
 30–34 process admission, 40–46 initial paint and input, 50–53 save and

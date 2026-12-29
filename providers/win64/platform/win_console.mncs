@@ -101,9 +101,15 @@ fn code() -> (result: w.Code) {
     let error: w.Code = w.word(w.emit(w.call(stage,20,[]),[137,131]),2604);
     // Last screen excerpt for early exit diagnosis. Never replace a stage
     // with a diagnostic read failure, including before console allocation.
-    let excerpt: w.Code = w.call(error,13,[w.handle(2288),w.addr(3072),480,0,w.addr(2536)]);
+    // Early exit can occur after a successful paint. Record actual exit
+    // and mode values even when the normal completion path was skipped.
+    let exit_status: w.Code = w.call(error,15,[w.handle(2320),w.addr(2624)]);
+    let last_in: w.Code = w.call(exit_status,6,[w.handle(2280),w.addr(2616)]);
+    let last_out: w.Code = w.call(last_in,6,[w.handle(2288),w.addr(2620)]);
+    let canvas: w.Code = w.call(last_out,13,[w.handle(2288),w.addr(3072),160,0,w.addr(2536)]);
+    let excerpt: w.Code = w.call(canvas,13,[w.handle(2288),w.addr(3232),320,14*65536,w.addr(2536)]);
     let written: w.Code = w.call(excerpt,16,[w.handle(2528),w.addr(2600),952,w.addr(2536),0]);
-    let emitted: w.Code = w.emit(written,[133,192,117,14]);
+    let emitted: w.Code = w.emit(w.word(w.word(w.emit(written,[133,192,116,12,129,187]),2536),952),[116,14]);
     let failed: w.Code = w.call(emitted,0,[71]);
     let closed: w.Code = w.call(failed,17,[w.handle(2528)]);
     return w.call(closed,0,[w.handle(2600)]);
