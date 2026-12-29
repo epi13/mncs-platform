@@ -19,7 +19,12 @@ def dispatch(client, root, worker, packet, device):
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp) / "request"
         folder.mkdir()
-        for name in ("vulkan.py", "product.spv", "vc4.py", "map.glsl", "device_job.py"):
+        extra = (
+            ("fold.bin", "fold.frag", "fold.vert", "fold_wire.py")
+            if (root / "fold.bin").exists()
+            else ("map.glsl",)
+        )
+        for name in ("vulkan.py", "product.spv", "vc4.py", "device_job.py", *extra):
             shutil.copyfile(root / name, folder / name)
         (folder / "input.bin").write_bytes(packet)
         (folder / "target.json").write_text(json.dumps(device))
@@ -86,7 +91,7 @@ def sessions(client, authorized):
 
 
 def run(root, vm, workers, packet, expected):
-    if not 1 <= len(workers) <= 8 or not (root / "choose_gpu.json").is_file():
+    if not 1 <= len(workers) <= 8 or not (root / "choose_current.json").is_file():
         raise SystemExit(
             "require 1–8 authorized workers and a Fabric-enabled map bundle"
         )
@@ -95,6 +100,32 @@ def run(root, vm, workers, packet, expected):
     )
     try:
         probe = bytes([2, 1, 2, 3, 4, 5, 6, 7, 8])
+        if (root / "fold.bin").exists():
+            probe = bytes(
+                [
+                    4,
+                    2,
+                    0,
+                    144,
+                    136,
+                    0,
+                    0,
+                    120,
+                    132,
+                    1,
+                    1,
+                    160,
+                    128,
+                    3,
+                    2,
+                    128,
+                    136,
+                    2,
+                    3,
+                    1,
+                    0,
+                ]
+            )
         answer = reference(vm, root, probe)
         current = sessions(client, workers)
         candidates = []
@@ -105,17 +136,12 @@ def run(root, vm, workers, packet, expected):
                     raise SystemExit("incorrect GPU probe on " + worker)
                 candidates.append((worker, row, started))
         active = sessions(client, workers)
-        candidates = [
-            c
-            for c in candidates
-            if active.get(c[0]) == current[c[0]] and time.monotonic() - c[2] < 120
-        ]
+        rows = bytearray()
+        for worker, device, started in candidates:
+            age = min(255, int(time.monotonic() - started))
+            rows.extend((device[1], int(active.get(worker) == current[worker]), age))
         index = invoke(
-            vm,
-            root,
-            "choose_gpu",
-            bytes(c[1][1] for c in candidates),
-            module="mncs.fabric.gpu.v1",
+            vm, root, "choose_current", bytes(rows), module="mncs.fabric.gpu.v1"
         )["Integer"]["value"]
         if index == 128:
             raise SystemExit(69)

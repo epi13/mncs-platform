@@ -94,7 +94,7 @@ also lacked a Vulkan loader. Neither counts as a GPU pass.
 ## Compile a scalar function into a GPU map
 
 Use Gen 10 with mncs-compiler db3a7b0 or compatible and a current canonical VM.
-For remote placement, also install mncs-fabric 63f4652 or compatible source
+For remote placement, also install mncs-fabric d9f56d2 or compatible source
 before building. MNCS_PROJECTS selects the parent directory of these checkouts.
 
 ```sh
@@ -160,3 +160,76 @@ environments still lacked Vulkan loaders. Hardware runs included both
 driver paths on the P620 and native ARM64 Alpine execution on VC4.
 The live scheduler selected the RTX 4060 Laptop after probing two eligible
 workers. The packet with A=[2,3,4,5] and B=[5,6,7,8] returned [31,45,61,79].
+
+## Floating-point branches and indexed reductions
+
+Build with Gen 10, mncs-compiler 947c2d9 and mncs-fabric d9f56d2 or
+compatible successors. A fresh bundle is required for the new Fabric probe
+filter. Use trusted source and verify the bundle against a trusted manifest.
+
+```sh
+vm=$HOME/Documents/Projects/mncs-vm/target/release/mncs-vm
+sh providers/compute/build-map.sh fold-bundle providers/compute/example_fold.mncs mncs.compute.fold_example::combine fold
+(cd fold-bundle && sha256sum -c SHA256SUMS)
+python3 tests/fold_conformance.py "$vm" fold-bundle
+python3 fold-bundle/check_fold.py --batch
+printf '\002\001\000\220\210\000\000\170\204\001\001\001\000' |
+  python3 fold-bundle/run.py fold-bundle --vm "$vm" --require-gpu |
+  od -An -tf4
+```
+
+The example returns −0.25 and 0.5 in that order. For the Pi use
+`check_fold.py --vc4`. Both conformance commands assume the supplied example.
+For remote execution replace --require-gpu with the authorized Fabric
+worker options above. The scheduler probes the exact kernel. Native Fabric
+capability 262144 is specific to this profile. A successful byte map cannot
+establish fold readiness.
+
+### Source subset
+
+The scalar entry takes two f64 arguments and returns one f64. It compares
+the ordered arguments with > or < and returns one addition, subtraction or
+multiplication of those same arguments on each path. For a dot product use
+a*b on both paths and select sum. A second tested program used a<b, a−b
+on true and a×b on false. Other control flow, arbitrary pointers, atomic
+writes and unconstrained floating-point inputs remain unsupported.
+
+The VM evaluates f64. The GPU consumes exact signed sixteenths, computes
+in binary32 on Vulkan or highp on VC4 and emits little-endian IEEE binary32
+with positive zero. The bounded domain makes every intermediate exact.
+A result must match the VM bit for bit. There is no tolerance or silent
+narrowing of general f64 values.
+
+### Request bytes
+
+* Start with N, group width W and reducer R. N is 1–32. W is positive
+  and divides N. R is 0 for sum, 1 for minimum or 2 for maximum.
+* Follow with N rows of four bytes each, A, B, indexA, indexB.
+  Decode a value byte as (byte−128)/16. Lane i reads A from row indexA[i]
+  and B from row indexB[i]. Both indices must be below N. Reads may repeat.
+* Finish with N/W destination bytes forming a permutation of 0 through
+  N/W−1. Group g reduces W consecutive lanes starting at g×W and writes
+  its single result at destination[g]. Width 1 gives a gather and scatter
+  map. Width N gives one reduction. Writes never alias the input or each other.
+
+MNCS owns operator selection, reference arithmetic, index validation,
+Vulkan word generation, VC4 branch generation and probe ranking. Python
+still handles selected-SSA graph traversal, transport, defensive driver
+checks and device APIs. VC4 uses vertex and fragment templates for texture
+access, reduction and output conversion. No driver or privileged service
+is installed by this build.
+
+### Qualification and known issue
+
+The same example SPIR-V passed 36 cases per device on the eight Vulkan
+GPUs in the hardware table, using --batch with a shared instance and fresh
+logical devices. VC4 passed the same 36 cases on physical Alpine. The
+VM also refused 12 malformed layouts and three invalid programs. A live
+Fabric job selected a discrete GPU and returned the two expected floats.
+Worker-04 and the Alpine guest still lacked a Vulkan loader.
+
+Repeated fresh Python processes on the Windows Intel GPU intermittently
+reported an integer divide-by-zero exception inside vkCreateDevice before
+shader execution. Single-instance batch qualification passed, but does
+not establish reliable cold starts. The one-shot provider reports the
+failed Vulkan call. No failed device is counted as a successful probe.

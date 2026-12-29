@@ -54,7 +54,10 @@ def vk(name, *args):
         )
         else c.c_int
     )
-    status = fn(*args)
+    try:
+        status = fn(*args)
+    except OSError as error:
+        raise RuntimeError(f"vk{name}: {error}") from error
     if status:
         raise RuntimeError(f"{name}: VkResult {status}")
 
@@ -92,8 +95,9 @@ def devices(instance):
 
 def dispatch(gpu, family, packet):
     n = packet[0]
-    size = n * n
-    length = Q(4 * (1 + 3 * size))
+    size = fold_layout(packet) if fold else n * n
+    count = len(packet) + size
+    length = Q(4 * count)
     priority = c.c_float(1)
     qinfo = info(2, U(), family, U(1), ptr(priority))
     dev = create(
@@ -128,7 +132,7 @@ def dispatch(gpu, family, packet):
         vk("BindBufferMemory", dev, buf, allocation, Q())
         mapped = P()
         vk("MapMemory", dev, allocation, Q(), length, U(), ptr(mapped))
-        data = (U * (1 + 3 * size)).from_address(mapped.value)
+        data = (U * count).from_address(mapped.value)
         data[: len(packet)] = packet
         binding = struct(U(), U(7), U(1), U(32), P())
         layout = create(
@@ -187,7 +191,11 @@ def dispatch(gpu, family, packet):
         submit = info(4, U(), P(), P(), U(1), ptr(cmd), U(), P())
         vk("QueueSubmit", queue, U(1), ptr(submit), None)
         vk("QueueWaitIdle", queue)
-        result = bytes(data[1 + 2 * size :])
+        result = (
+            c.string_at(mapped.value + 4 * len(packet), 4 * size)
+            if fold
+            else bytes(data[len(packet) :])
+        )
         vk("UnmapMemory", dev, allocation)
         for kind, handle in [
             ("CommandPool", cp),
@@ -209,11 +217,18 @@ def words_as_ptr(words):
     return c.cast(words, c.POINTER(U))
 
 
+fold = Path(__file__).with_name("fold.bin").is_file()
+if fold:
+    from fold_wire import layout as fold_layout
+
+
 def main():
     args = sys.argv[1:]
     if args != ["--list"]:
         packet = sys.stdin.buffer.read(2050)
-        if (
+        if fold:
+            fold_layout(packet)
+        elif (
             not packet
             or not 1 <= packet[0] <= 32
             or len(packet) != 1 + 2 * packet[0] ** 2

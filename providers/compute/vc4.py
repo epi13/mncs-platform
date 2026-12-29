@@ -44,7 +44,13 @@ if not G.glGetString(0x1F01).startswith(b"VC4 "):
 if sys.argv[1:] == ["--probe"]:
     sys.exit(0)
 packet = sys.stdin.buffer.read(2050)
-if not packet or not 1 <= packet[0] <= 32 or len(packet) != 1 + 2 * packet[0] ** 2:
+root = Path(__file__).resolve().parent
+fold = (root / "fold.bin").exists()
+if fold:
+    from fold_wire import layout
+
+    count = layout(packet)
+elif not packet or not 1 <= packet[0] <= 32 or len(packet) != 1 + 2 * packet[0] ** 2:
     sys.exit(64)
 n = packet[0]
 program = G.glCreateProgram()
@@ -92,6 +98,8 @@ void main(){
 }
 """
         )
+    if fold:
+        source = (root / ("fold.vert" if kind == 0x8B31 else "fold.frag")).read_bytes()
     shader = G.glCreateShader(kind)
     G.glShaderSource(shader, 1, c.byref(c.c_char_p(source)), None)
     G.glCompileShader(shader)
@@ -115,6 +123,27 @@ G.glBindTexture(3553, tex)
 for key in [10240, 10241, 10242, 10243]:
     G.glTexParameteri(3553, key, 9728 if key < 10242 else 33071)
 G.glPixelStorei(0x0CF5, 1)
+if fold:
+    for key, value in [(b"width", packet[1]), (b"reducer", packet[2])]:
+        G.glUniform1f(G.glGetUniformLocation(program, key), c.c_float(value))
+    G.glTexImage2D(3553, 0, 0x1908, n, 1, 0, 0x1908, 5121, packet[3 : 3 + 4 * n])
+    G.glDisable(0x0BD0)
+    G.glViewport(0, 0, count, 1)
+    coords = [
+        v
+        for i, dst in enumerate(packet[3 + 4 * n :])
+        for v in ((2 * dst + 1) / count - 1, i)
+    ]
+    points = (c.c_float * len(coords))(*coords)
+    G.glEnableVertexAttribArray(0)
+    G.glVertexAttribPointer(0, 2, 5126, 0, 0, points)
+    G.glDrawArrays(0, 0, count)
+    output = c.create_string_buffer(4 * count)
+    G.glReadPixels(0, 0, count, 1, 0x1908, 5121, output)
+    if G.glGetError():
+        raise RuntimeError("VC4 fold execution")
+    sys.stdout.buffer.write(output.raw)
+    sys.exit(0)
 values = bytearray(2 * n * n)
 values[::2] = packet[1 : 1 + n * n]
 values[1::2] = packet[1 + n * n :]

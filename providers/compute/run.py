@@ -118,10 +118,15 @@ if args.accelerator and not args.provider:
 packet = sys.stdin.buffer.read(2050)
 if not packet or len(packet) > 2049:
     raise SystemExit(64)
-parts = [
-    (args.bundle / name).is_file()
-    for name in ("map.bin", "map.glsl", "cpu.json", "source.json")
-]
+fold = (args.bundle / "fold.bin").exists()
+if fold and (args.bundle / "map.bin").exists():
+    raise SystemExit("ambiguous compute bundle")
+assets = (
+    ("fold.bin", "fold.frag", "fold.vert", "fold_wire.py", "cpu.json", "source.json")
+    if fold
+    else ("map.bin", "map.glsl", "cpu.json", "source.json")
+)
+parts = [(args.bundle / name).is_file() for name in assets]
 if any(parts) and not all(parts):
     raise SystemExit("incomplete map bundle")
 mapped = all(parts)
