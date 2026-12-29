@@ -24,6 +24,9 @@ test machine_identity_classification_and_safety() -> (result: TestResult) {
     let f_zero: identity.MachineIdentityFact = identity.classify_machine_id(zeros, true, true);
 
     // 3. Missing -> unknown (2), reason 1; symlink -> unavailable (3), reason 5
+    let f_empty: identity.MachineIdentityFact = identity.classify_machine_id([], true, true);
+    let f_short: identity.MachineIdentityFact = identity.classify_machine_id([48], true, true);
+    let f_bad_end: identity.MachineIdentityFact = identity.classify_machine_id([48; 33], true, true);
     let f_miss: identity.MachineIdentityFact = identity.classify_machine_id([], false, false);
     let f_sym: identity.MachineIdentityFact = identity.classify_machine_id(raw_id, true, false);
 
@@ -35,6 +38,9 @@ test machine_identity_classification_and_safety() -> (result: TestResult) {
         true,
         f_ok.status == 0 && f_ok.source == 2 && f_ok.value_len == 32 && j_ok.len > 40
             && f_zero.status == 2 && f_zero.reason == 2
+            && f_empty.status == 3 && f_empty.reason == 3 && f_empty.value_len == 0
+            && f_short.status == 3 && f_short.reason == 3
+            && f_bad_end.status == 3 && f_bad_end.reason == 3
             && f_miss.status == 2 && f_miss.reason == 1
             && f_sym.status == 3 && f_sym.reason == 5
             && f_cfg.status == 1 && f_cfg.source == 1 && f_cfg.value_len == 8

@@ -98,10 +98,13 @@ fn classify_machine_id(
     if raw.len > 33 {
         return MachineIdentityFact { status: 3, source: 0, value: empty, value_len: 0, reason: 4 };
     }
-    let last_idx: u64 = select(raw.len == 33, 32, 0);
-    let len_ok: bool = raw.len == 32 || (raw.len == 33 && raw[last_idx] == 10);
-    if !len_ok {
+    if raw.len < 32 {
         return MachineIdentityFact { status: 3, source: 0, value: empty, value_len: 0, reason: 3 };
+    }
+    if raw.len == 33 {
+        if raw[32] != 10 {
+            return MachineIdentityFact { status: 3, source: 0, value: empty, value_len: 0, reason: 3 };
+        }
     }
     let zero32: [byte; 32] = [0; 32];
     let seed: IdentityScan = IdentityScan { bytes: zero32, valid: true, uninitialized: true };
