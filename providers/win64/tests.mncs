@@ -1,0 +1,34 @@
+mncs 0.19;
+module mncs.platform.tests.win64;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.platform.win_console.v1 as console;
+use mncs.platform.win_image.v1 as image;
+use mncs.platform.win_abi.v1 as abi;
+
+test bounded_code_and_imports() -> (result: TestResult) {
+    let c: abi.Code = abi.start();
+    let limit: abi.Code = abi.at(c,4095);
+    let overflow: abi.Code = abi.word(limit,0);
+    let bad: abi.Code = abi.call(c,25,[]);
+    let addr: abi.Code = abi.load(c,abi.addr(4096));
+    let slot: abi.Code = abi.save(c,4089);
+    let overlap: abi.Code = abi.at(c,5);
+    return from_assertion(equals_bool(true,c.ok && c.n == 11 && !overflow.ok && !bad.ok && !addr.ok && !slot.ok && !overlap.ok,32001));
+}
+
+test image_contract() -> (result: TestResult) {
+    let h: [byte;4096] = image.header();
+    let c: abi.Code = console.code();
+    return from_assertion(equals_bool(true,c.ok && c.n > 3500 && c.n <= 4096
+        && h[0] == 77 && h[1] == 90 && h[220] == 2 && h[223] == 1
+        && h[431] == 96 && h[471] == 192,32002));
+}
+
+test private_console_fixture() -> (result: TestResult) {
+    let p: [byte;4096] = console.data();
+    return from_assertion(equals_bool(true,p[456] == 0 && p[712] == 0
+        && p[2044] == 79 && p[2046] == 23 && p[2377] == 32
+        && p[2100] == 1 && p[2104] == 1 && p[2114] == 5 && p[2116] == 8
+        && p[2134] == 33 && p[2136] == 16 && p[2154] == 19 && p[2174] == 17,32003));
+}

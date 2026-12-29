@@ -1,0 +1,88 @@
+mncs 0.19;
+module mncs.platform.win_abi.v1;
+use mncs.platform.win_image.v1 as image;
+
+// Win64 ABI. RBX points at the private writable page. RDI carries a
+// diagnostic stage across Win32 calls. The entry always calls ExitProcess.
+record Code { bytes: [byte;4096], n: u64, ok: bool }
+
+fn emit(c: Code, bytes: [byte; up_to 64]) -> (result: Code) {
+    if !c.ok || c.n > 4096 - bytes.len { return Code { ..c, ok: false }; }
+    return Code { ..c, bytes: copy_span(c.bytes,c.n,bytes,0,bytes.len), n: c.n+bytes.len };
+}
+
+fn word(c: Code, value: u64) -> (result: Code) {
+    if !c.ok || c.n > 4092 { return Code { ..c, ok: false }; }
+    return Code { ..c, bytes: image.put(c.bytes,c.n,value), n: c.n+4 };
+}
+
+fn start() -> (result: Code) {
+    let c: Code = Code { bytes: [0;4096], n: 0, ok: true };
+    // Reserve aligned shadow space and six stack arguments. LEA RBX,[RIP+disp32].
+    return word(emit(c,[72,131,236,104,72,141,29]),4085);
+}
+
+fn addr(offset: u64) -> (result: u64) { return 4294967296 + offset; }
+fn handle(offset: u64) -> (result: u64) { return 8589934592 + offset; }
+
+fn load(c: Code, arg: u64) -> (result: Code) {
+    if arg < 4294967296 { return word(emit(c,[184]),arg); }
+    if arg < 4294971392 { return word(emit(c,[72,141,131]),arg-4294967296); }
+    if arg >= 8589934592 && arg <= 8589938680 {
+        return word(emit(c,[72,139,131]),arg-8589934592);
+    }
+    return Code { ..c, ok: false };
+}
+
+fn save(c: Code, offset: u64) -> (result: Code) {
+    if offset > 4088 { return Code { ..c, ok: false }; }
+    return word(emit(c,[72,137,131]),offset);
+}
+
+fn assign(c: Code, offset: u64, value: u64) -> (result: Code) {
+    return word(word(emit(c,[199,131]),offset),value);
+}
+
+fn argument(c: Code, i: u64, value: u64) -> (result: Code) {
+    let a: Code = load(c,value);
+    if i == 0 { return emit(a,[72,137,193]); }
+    if i == 1 { return emit(a,[72,137,194]); }
+    if i == 2 { return emit(a,[73,137,192]); }
+    if i == 3 { return emit(a,[73,137,193]); }
+    return emit(a,[72,137,68,36,(i*8) as byte]);
+}
+
+fn call(c: Code, api: u64, args: [u64; up_to 10]) -> (result: Code) {
+    if api >= 25 { return Code { ..c, ok: false }; }
+    iterate i over args carrying code: Code = c {
+        next code = argument(code,i,args[i]);
+    }
+    return word(emit(code,[255,147]),256+api*8);
+}
+
+// Relative branches always target an instruction in the same code page.
+fn branch(c: Code, cc: byte, target: u64) -> (result: Code) {
+    if target >= 4096 { return Code { ..c, ok: false }; }
+    return word(emit(c,[15,cc]),(target+4294967296-c.n-6) & 4294967295);
+}
+
+fn jump(c: Code, target: u64) -> (result: Code) {
+    return word(emit(c,[233]),(target+4294967296-c.n-5) & 4294967295);
+}
+
+fn fail_if(c: Code, cc: byte, stage: u64) -> (result: Code) {
+    return branch(word(emit(c,[191]),stage),cc,3500);
+}
+
+fn require(c: Code, stage: u64) -> (result: Code) {
+    return fail_if(emit(c,[133,192]),132,stage);
+}
+
+fn equal(c: Code, offset: u64, value: u64, stage: u64) -> (result: Code) {
+    return fail_if(word(word(emit(c,[129,187]),offset),value),133,stage);
+}
+
+fn at(c: Code, pos: u64) -> (result: Code) {
+    if c.n > pos || pos >= 4096 { return Code { ..c, ok: false }; }
+    return Code { ..c, n: pos };
+}

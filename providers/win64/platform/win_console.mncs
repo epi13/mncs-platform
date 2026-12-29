@@ -1,0 +1,110 @@
+mncs 0.19;
+module mncs.platform.win_console.v1;
+use mncs.platform.win_image.v1 as img;
+use mncs.platform.win_abi.v1 as w;
+use mncs.platform.win_process.v1 as proc;
+
+// KEY_EVENT_RECORD in a 20-byte INPUT_RECORD, one Unicode key-down each.
+fn key(p: [byte;4096], at: u64, vk: u64, ch: u64, flags: u64) -> (result: [byte;4096]) {
+    let a: [byte;4096] = img.put(img.put(p,at,1),at+4,1);
+    let b: [byte;4096] = img.put(a,at+8,1+65536*vk);
+    return img.put(img.put(b,at+12,65536*ch),at+16,flags);
+}
+
+fn data() -> (result: [byte;4096]) {
+    let p: [byte;4096] = proc.data(img.imports());
+    let io: [byte;4096] = img.string(img.string(p,2020,[67,79,78,73,78,36]),2030,[67,79,78,79,85,84,36]);
+    let rect: [byte;4096] = img.put(io,2044,79+23*65536);
+    let files: [byte;4096] = img.string(img.string(rect,2050,[115,99,114,97,116,99,104,92,110,111,116,101,46,116,120,116]),2075,[101,118,105,100,101,110,99,101,46,98,105,110]);
+    let initial: [byte;4096] = img.string(files,2550,[72,101,108,108,111,32,119,111,114,108,100]);
+    let edit: [byte;4096] = key(key(initial,2100,69,5,8),2120,49,33,16);
+    return key(key(edit,2140,83,19,8),2160,81,17,8);
+}
+
+fn modes(c: w.Code, dest: u64) -> (result: w.Code) {
+    let a: w.Code = w.require(w.call(c,6,[w.handle(2280),w.addr(dest)]),23);
+    return w.require(w.call(a,6,[w.handle(2288),w.addr(dest+4)]),24);
+}
+
+fn attach(c: w.Code) -> (result: w.Code) {
+    // Never use the invoking shell's input buffer. Only open handles after
+    // allocating a new console; failure stops before any key can be sent.
+    let own: w.Code = w.require(w.call(w.call(c,22,[]),1,[]),15);
+    let input: w.Code = proc.open(own,2020,3221225472,3,2280,16);
+    let output: w.Code = proc.open(input,2030,3221225472,3,2288,17);
+    let err: w.Code = w.save(output,2296);
+    let i: w.Code = w.require(w.call(err,3,[w.handle(2280),1,1]),18);
+    let o: w.Code = w.require(w.call(i,3,[w.handle(2288),1,1]),19);
+    // Shrink window before buffer. Then fix both to 80 columns by 24 rows.
+    let window: w.Code = w.call(o,4,[w.handle(2288),1,w.addr(2040)]);
+    let size: w.Code = w.require(w.call(window,5,[w.handle(2288),80+24*65536]),20);
+    let exact: w.Code = w.require(w.call(size,4,[w.handle(2288),1,w.addr(2040)]),21);
+    let info: w.Code = w.require(w.call(exact,21,[w.handle(2288),w.addr(2660)]),22);
+    return modes(w.equal(info,2660,80+24*65536,25),2608);
+}
+
+fn row(c: w.Code, y: u64, dest: u64) -> (result: w.Code) {
+    let r: w.Code = w.call(c,13,[w.handle(2288),w.addr(dest),80,y*65536,w.addr(2536)]);
+    return w.equal(w.require(r,42),2536,80,43);
+}
+
+fn match4(c: w.Code, offset: u64, value: u64, again: u64) -> (result: w.Code) {
+    return w.branch(w.word(w.word(w.emit(c,[129,187]),offset),value),133,again);
+}
+
+fn match1(c: w.Code, offset: u64, value: byte, again: u64) -> (result: w.Code) {
+    return w.branch(w.emit(w.word(w.emit(c,[128,187]),offset),[value]),133,again);
+}
+
+// Poll the two actual rows, never redirected stdout. A fresh process has
+// 15 minutes for a cold compile, then 90 seconds for save and 30 for exit.
+fn drive(c: w.Code, first: bool) -> (result: w.Code) {
+    let start: w.Code = w.assign(c,2540,select(first,9000,900));
+    let tick: w.Code = w.fail_if(w.word(w.emit(start,[255,139]),2540),132,select(first,40,50));
+    let wait: w.Code = w.call(tick,12,[w.handle(2320),100]);
+    let alive: w.Code = w.fail_if(w.word(w.emit(wait,[61]),258),133,select(first,41,51));
+    let dest: u64 = select(first,2700,2860);
+    let screen: w.Code = row(row(alive,0,dest),14,dest+80);
+    // "MNCS WRITE" in the title and "Saved" on row 15.
+    let title: w.Code = match4(match4(screen,dest+1,1396919885,start.n),dest+5,1230133024,start.n);
+    let end: w.Code = match1(match1(title,dest+9,84,start.n),dest+10,69,start.n);
+    let status: w.Code = match1(match4(end,dest+80,1702256979,start.n),dest+84,100,start.n);
+    if first {
+        let active: w.Code = modes(status,2684);
+        // Require raw input on the live console before delivering any key.
+        let raw: w.Code = w.fail_if(w.emit(w.word(w.emit(active,[246,131]),2684),[7]),133,46);
+        let input: w.Code = w.call(w.save(w.call(raw,24,[]),3032),14,[w.handle(2280),w.addr(2100),3,w.addr(2628)]);
+        return w.equal(w.require(input,44),2628,3,45);
+    }
+    // "12/12" at offset 25. Only then send Ctrl+Q.
+    let pos: w.Code = match1(match4(status,dest+25,825176625,start.n),dest+29,50,start.n);
+    let quit: w.Code = w.call(w.save(w.call(pos,24,[]),3040),14,[w.handle(2280),w.addr(2160),1,w.addr(2632)]);
+    return w.equal(w.require(quit,52),2632,1,53);
+}
+
+fn restored(c: w.Code) -> (result: w.Code) {
+    let after: w.Code = modes(c,2616);
+    let before: w.Code = w.load(after,w.handle(2608));
+    return w.fail_if(w.word(w.emit(before,[72,59,131]),2616),133,64);
+}
+
+// Evidence page starts at 2600. Preserve stage, system error, modes,
+// child status, both input counts, saved bytes, dimensions and both paints.
+fn code() -> (result: w.Code) {
+    let file: w.Code = proc.open(w.start(),2075,1073741824,1,2528,10);
+    let child: w.Code = proc.launch(attach(proc.note(file)));
+    let sent: w.Code = drive(drive(child,true),false);
+    let checked: w.Code = proc.check_note(restored(w.save(w.call(proc.wait_exit(sent),24,[]),3048)));
+    let success: w.Code = w.jump(w.emit(checked,[49,255]),3500);
+    let finish: w.Code = w.at(success,3500);
+    let stage: w.Code = w.word(w.emit(finish,[137,187]),2600);
+    let error: w.Code = w.word(w.emit(w.call(stage,20,[]),[137,131]),2604);
+    // Last screen excerpt for early exit diagnosis. Never replace a stage
+    // with a diagnostic read failure, including before console allocation.
+    let excerpt: w.Code = w.call(error,13,[w.handle(2288),w.addr(3072),480,0,w.addr(2536)]);
+    let written: w.Code = w.call(excerpt,16,[w.handle(2528),w.addr(2600),952,w.addr(2536),0]);
+    let emitted: w.Code = w.emit(written,[133,192,117,14]);
+    let failed: w.Code = w.call(emitted,0,[71]);
+    let closed: w.Code = w.call(failed,17,[w.handle(2528)]);
+    return w.call(closed,0,[w.handle(2600)]);
+}

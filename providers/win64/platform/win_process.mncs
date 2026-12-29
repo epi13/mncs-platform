@@ -1,0 +1,63 @@
+mncs 0.19;
+module mncs.platform.win_process.v1;
+use mncs.platform.win_abi.v1 as w;
+use mncs.platform.win_image.v1 as img;
+
+// One job root. No executable search, user-supplied command or shell.
+// The process is suspended until its kill-on-close job owns it.
+fn data(p: [byte;4096]) -> (result: [byte;4096]) {
+    let cmd: [byte;4096] = img.string(p,1800,[109,110,99,115,45,103,101,110,49,48,46,101,120,101,32,114,117,110,45,97,112,112,32,97,112,112,115,47,106,111,98,46,106,115,111,110,32,45,45,110,111,45,99,97,99,104,101,32,45,45,115,116,101,112,45,98,117,100,103,101,116,32,49,50,56,48,48,48,48,48,48,32,45,45,103,114,97,110,116,45,116,101,114,109,105,110,97,108,32,116,101,114,109,105,110,97,108,32,45,45,103,114,97,110,116,45,102,115,32,102,115,95,114,111,111,116,61,115,99,114,97,116,99,104,32,45,45]);
+    let path: [byte;4096] = img.string(cmd,2000,[46,46,92,109,110,99,115,45,103,101,110,49,48,46,101,120,101]);
+    // STARTUPINFOA cb and STARTF_USESTDHANDLES. LimitFlags at +16.
+    return img.put(img.put(img.put(path,2200,104),2260,256),2376,8192);
+}
+
+fn launch(c: w.Code) -> (result: w.Code) {
+    let resolved: w.Code = w.require(w.call(c,23,[w.addr(2000),480,w.addr(3100),0]),26);
+    let bounded: w.Code = w.fail_if(w.word(w.emit(resolved,[61]),480),131,27);
+    let job: w.Code = w.call(w.save(w.call(bounded,24,[]),3024),7,[0,0]);
+    let valid: w.Code = w.fail_if(w.emit(w.save(job,2352),[72,133,192]),132,30);
+    let limits: w.Code = w.require(w.call(valid,8,[w.handle(2352),9,w.addr(2360),144]),31);
+    let create: w.Code = w.require(w.call(limits,9,[
+        w.addr(3100),w.addr(1800),0,0,1,4,0,0,w.addr(2200),w.addr(2320)]),32);
+    let assigned: w.Code = w.emit(w.call(create,10,[w.handle(2352),w.handle(2320)]),[133,192]);
+    // Never leave an unowned suspended child if job admission fails.
+    let abort: w.Code = w.call(w.emit(assigned,[117,0]),19,[w.handle(2320),33]);
+    let stop: w.Code = w.call(abort,0,[33]);
+    let distance: u64 = stop.n -% assigned.n -% 2;
+    if distance > 127 || assigned.n >= 4095 { return w.Code { ..stop, ok: false }; }
+    let owned: w.Code = w.Code { ..stop, bytes: replace(stop.bytes,assigned.n+1,distance as byte) };
+    let resume: w.Code = w.call(owned,11,[w.handle(2328)]);
+    return w.fail_if(w.emit(resume,[131,248,1]),133,34);
+}
+
+fn wait_exit(c: w.Code) -> (result: w.Code) {
+    let wait: w.Code = w.call(c,12,[w.handle(2320),30000]);
+    let ended: w.Code = w.fail_if(w.emit(wait,[133,192]),133,60);
+    let result_code: w.Code = w.require(w.call(ended,15,[w.handle(2320),w.addr(2624)]),61);
+    return w.equal(result_code,2624,0,62);
+}
+
+fn open(c: w.Code, path: u64, rights: u64, creation: u64, slot: u64, stage: u64) -> (result: w.Code) {
+    let f: w.Code = w.call(c,2,[w.addr(path),rights,3,0,creation,128,0]);
+    return w.fail_if(w.emit(w.save(f,slot),[72,131,248,255]),132,stage);
+}
+
+fn note(c: w.Code) -> (result: w.Code) {
+    let f: w.Code = open(c,2050,1073741824,1,2520,11);
+    let wr: w.Code = w.require(w.call(f,16,[w.handle(2520),w.addr(2550),11,w.addr(2536),0]),12);
+    let closed: w.Code = w.require(w.call(w.equal(wr,2536,11,13),17,[w.handle(2520)]),14);
+    let verify: w.Code = open(closed,2050,2147483648,3,2520,72);
+    let readback: w.Code = w.require(w.call(verify,18,[w.handle(2520),w.addr(3056),12,w.addr(3068),0]),73);
+    let exact: w.Code = w.equal(w.equal(w.equal(w.equal(readback,3068,11,74),3056,1819043144,75),3060,1870078063,76),3064,6581362,77);
+    return w.require(w.call(exact,17,[w.handle(2520)]),78);
+}
+
+fn check_note(c: w.Code) -> (result: w.Code) {
+    let f: w.Code = open(c,2050,2147483648,3,2520,65);
+    // Request one extra byte so a trailing newline cannot pass.
+    let r: w.Code = w.require(w.call(f,18,[w.handle(2520),w.addr(2640),13,w.addr(2636),0]),66);
+    let n: w.Code = w.equal(r,2636,12,67);
+    let prefix: w.Code = w.equal(w.equal(n,2640,1819043144,68),2644,1870078063,69);
+    return w.equal(prefix,2648,560229490,70);
+}
