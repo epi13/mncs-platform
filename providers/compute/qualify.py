@@ -11,7 +11,9 @@ cmd = [sys.executable, str(root / ("vc4.py" if vc4 else "vulkan.py"))]
 if vc4:
     rows = [(0, 1, "VC4")]
 else:
-    listing = subprocess.run(cmd + ["--list"], stdout=subprocess.PIPE, timeout=10, check=False)
+    listing = subprocess.run(
+        cmd + ["--list"], stdout=subprocess.PIPE, timeout=10, check=False
+    )
     if listing.returncode:
         sys.exit(listing.returncode)
     rows = json.loads(listing.stdout)

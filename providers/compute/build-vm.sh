@@ -19,5 +19,7 @@ echo '[]' > "$out/args"
 "$vm" run --artifact "$out/kernel.json" --callable "$target" --args "$out/args" > "$out/words"
 python3 "$root/providers/compute/pack.py" < "$out/words" > "$out/product.spv"
 rm "$out/args" "$out/words"
-cp "$root/providers/compute/"*.py "$out/"
+for tool in run vulkan vc4 qualify; do
+    cp "$root/providers/compute/$tool.py" "$out/"
+done
 (cd "$out" && sha256sum *.json *.receipt *.py *.spv > SHA256SUMS)

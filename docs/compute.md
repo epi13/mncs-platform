@@ -90,3 +90,73 @@ Worker-03's isolated Fabric job saw only llvmpipe. The separate SSH run
 used the host render devices. Worker-04 on FreeBSD reported Intel UHD 630
 on PCI but no render node or Vulkan/OpenCL loader. Collamore02 Alpine
 also lacked a Vulkan loader. Neither counts as a GPU pass.
+
+## Compile a scalar function into a GPU map
+
+Use Gen 10 with mncs-compiler db3a7b0 or compatible and a current canonical VM.
+For remote placement, also install mncs-fabric 63f4652 or compatible source
+before building. MNCS_PROJECTS selects the parent directory of these checkouts.
+
+```sh
+vm=$HOME/Documents/Projects/mncs-vm/target/release/mncs-vm
+sh providers/compute/build-map.sh map-bundle providers/compute/example.mncs mncs.compute.example::blend
+(cd map-bundle && sha256sum -c SHA256SUMS)
+python3 tests/map_conformance.py "$vm" map-bundle
+python3 map-bundle/check_blend.py
+printf '\002\001\002\003\004\005\006\007\010' |
+  python3 map-bundle/run.py map-bundle --vm "$vm" --require-gpu |
+  od -An -tu1
+```
+
+Expect 23 36 51 68. The example applies (a+b)×3+a×b independently
+to each pair of bytes. The packet layout matches the matrix contract
+above, with output min(255, f(A[i], B[i])). Use check_blend.py --vc4
+on the Pi. Both test utilities above assume the example function.
+
+Replace the source and module::function arguments for another map.
+A source function takes two u64 arguments and returns one u64. The current
+selected SSA 0.5 subset accepts one straight-line normal block with 1–8
+definitions, checked addition, checked multiplication and byte constants.
+Return the final definition. Every intermediate must stay below 2^24
+for all byte inputs. Branches, loops, calls, effects, other arithmetic and
+arbitrary buffer indexing are unsupported. Discard incomplete builds.
+
+The transport projects identities and typed rows from fresh compiler output.
+MNCS selects operations, checks register use and arithmetic bounds, emits
+Vulkan SPIR-V and VC4 ES statements, evaluates a CPU reference and ranks
+devices. Python still handles SSA serialization, VM calls, driver bindings,
+the surrounding ES shader and Fabric transport. GPU results are compared
+with the entire CPU reference. This is a correctness path with no speed claim.
+OpenCL remains specific to the earlier matrix contract.
+
+### Opt-in scheduling through authenticated Fabric
+
+Use the controller account's Python environment with the Fabric client.
+Repeat --fabric-worker for each authorized destination (1–8). Only list
+workers authorized to receive the compiled kernel and input. For example:
+
+```sh
+python3 map-bundle/run.py map-bundle --vm "$vm" \
+  --fabric-worker "$FIRST" --fabric-worker "$SECOND" < request.bin > result.bin
+```
+
+Each available worker with a fresh Python capability receives the compiled
+kernel, bounded driver adapters and a synthetic probe. Up to four devices
+are tried per worker. The caller checks returned probe bytes and ranks
+successful devices using the Fabric MNCS module. Discrete precedes integrated,
+virtual and VC4. Equal scores use stable inventory order after sorting worker
+IDs. Probes expire after 120 seconds. Only the selected worker receives the
+actual input. A membership/session change, mismatched result, failed dispatch
+or no eligible GPU stops execution. No remote request falls back to the CPU.
+Receipt identities are printed on stderr. Physical device labels come from
+the worker driver and are not attestation. This does not install a service,
+grant device access or change placement for unrelated jobs.
+
+### Map qualification
+
+The blend kernel passed N=1,2,3,17,32 on each of the nine devices in the
+hardware table. SPIR-V validation passed for Vulkan 1.0. The two unavailable
+environments still lacked Vulkan loaders. Hardware runs included both
+driver paths on the P620 and native ARM64 Alpine execution on VC4.
+The live scheduler selected the RTX 4060 Laptop after probing two eligible
+workers. The packet with A=[2,3,4,5] and B=[5,6,7,8] returned [31,45,61,79].

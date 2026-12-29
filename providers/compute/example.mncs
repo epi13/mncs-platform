@@ -1,0 +1,7 @@
+mncs 0.19;
+module mncs.compute.example;
+
+fn blend(a: u64, b: u64) -> (result: u64) {
+    let sum: u64 = a + b;
+    return sum * 3 + a * b;
+}

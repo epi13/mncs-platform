@@ -147,3 +147,5 @@ Licensed under [Apache License 2.0](LICENSE).
 ## Experimental compute
 
 [Automatic GPU selection, MNCS-generated SPIR-V and device qualification](docs/compute.md)
+
+[Compile an MNCS byte map and schedule a verified GPU worker](docs/compute.md#compile-a-scalar-function-into-a-gpu-map).

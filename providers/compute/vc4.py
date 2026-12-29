@@ -3,6 +3,7 @@
 import ctypes as c
 import os
 import sys
+from pathlib import Path
 
 os.environ["EGL_PLATFORM"] = "surfaceless"
 E = c.CDLL("libEGL.so.1")
@@ -74,6 +75,23 @@ void main(){
 """,
     ),
 ]:
+    program_file = Path(__file__).with_name("map.glsl")
+    if kind == 0x8B30 and program_file.exists():
+        source = (
+            b"""
+precision highp float;
+varying highp vec2 uv;
+uniform sampler2D matrices;
+void main(){
+    vec2 inputs = floor(texture2D(matrices,uv).ra*255.+0.5);
+    float a=inputs.x; float b=inputs.y; float s;
+"""
+            + program_file.read_bytes()
+            + b"""
+    gl_FragColor=vec4(min(255.,s)/255.,0.,0.,1.);
+}
+"""
+        )
     shader = G.glCreateShader(kind)
     G.glShaderSource(shader, 1, c.byref(c.c_char_p(source)), None)
     G.glCompileShader(shader)

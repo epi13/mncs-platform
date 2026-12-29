@@ -40,6 +40,10 @@ def execute(command):
     result = subprocess.run(
         command, input=packet, stdout=subprocess.PIPE, timeout=10, check=True
     )
+    if mapped:
+        if result.stdout != expected:
+            raise SystemExit("invalid map result")
+        return result.stdout
     if (
         len(result.stdout) > 1024
         or not invoke("verify", packet, result.stdout)["Boolean"]
@@ -49,6 +53,9 @@ def execute(command):
 
 
 def cpu():
+    if mapped:
+        print("MNCS VM CPU", file=sys.stderr)
+        return expected
     output = bytes(
         v["Byte"] for v in invoke("multiply_cpu", packet)["Sequence"]["elements"]
     )
@@ -68,7 +75,7 @@ def automatic():
     except (OSError, subprocess.SubprocessError, ValueError) as error:
         print("Vulkan unavailable", error, file=sys.stderr)
     cl = args.bundle / "product-cl"
-    if cl.is_file():
+    if not mapped and cl.is_file():
         candidates.append((5, [cl.resolve()]))
     if Path("/sys/bus/platform/drivers/vc4-drm").exists():
         candidates.append((6, [sys.executable, str(args.bundle / "vc4.py")]))
@@ -95,6 +102,11 @@ modes = parser.add_mutually_exclusive_group()
 modes.add_argument("--provider", type=Path, help="trusted one-shot executable")
 modes.add_argument("--cpu", action="store_true")
 modes.add_argument(
+    "--fabric-worker",
+    action="append",
+    help="authorized map destination, repeat to allow scheduling",
+)
+modes.add_argument(
     "--require-gpu", action="store_true", help="disable automatic CPU fallback"
 )
 parser.add_argument(
@@ -106,7 +118,24 @@ if args.accelerator and not args.provider:
 packet = sys.stdin.buffer.read(2050)
 if not packet or len(packet) > 2049:
     raise SystemExit(64)
-if args.provider:
+parts = [
+    (args.bundle / name).is_file()
+    for name in ("map.bin", "map.glsl", "cpu.json", "source.json")
+]
+if any(parts) and not all(parts):
+    raise SystemExit("incomplete map bundle")
+mapped = all(parts)
+if mapped:
+    from lower import reference
+
+    expected = reference(args.vm, args.bundle, packet)
+if args.fabric_worker:
+    if not mapped:
+        parser.error("Fabric scheduling requires a map bundle")
+    from fleet import run
+
+    output = run(args.bundle, args.vm, args.fabric_worker, packet, expected)
+elif args.provider:
     command = [args.provider.resolve(strict=True)]
     if args.accelerator:
         command.append("accelerator")

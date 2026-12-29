@@ -228,6 +228,12 @@ def main():
         for index, kind, name, gpu, family in rows:
             if (args and args != [str(index)]) or kind not in (1, 2, 3):
                 continue
+            # A new process may see a reordered inventory after a probe.
+            target = Path(__file__).with_name("target.json")
+            if target.exists():
+                expected = json.loads(target.read_bytes())
+                if expected is not None and expected != [index, kind, name]:
+                    return 69
             result = dispatch(gpu, family, packet)
             print("Vulkan", index, kind, name, file=sys.stderr)
             sys.stdout.buffer.write(result)
