@@ -143,3 +143,7 @@ A minimal Linux From Scratch host on worker-03 could become a later deployment t
 ## License
 
 Licensed under [Apache License 2.0](LICENSE).
+
+## Experimental compute
+
+[Portable matrix compute and provider qualification](docs/compute.md)

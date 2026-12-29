@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+out=${1:?new output directory}
+projects=${MNCS_PROJECTS:-"$HOME/Documents/Projects"}
+compiler=$projects/mncs-compiler
+vm=${MNCS_VM:-"$projects/mncs-vm/target/release/mncs-vm"}
+root=$(dirname "$0")/../..
+mkdir "$out"
+for fn in multiply_cpu verify; do
+    python3 -B "$compiler/tools/gen9.py" --compiler "$compiler/.build/gen10/stage3.elf" \
+        --vm "$vm" --target "mncs:0.2:function:mncs.platform.compute.v1::$fn" \
+        --output "$out/$fn.json" "$root/src/platform/compute.mncs" > "$out/$fn.receipt"
+done
+(cd "$out" && sha256sum *.json *.receipt > SHA256SUMS)

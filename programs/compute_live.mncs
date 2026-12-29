@@ -1,0 +1,36 @@
+mncs 0.19;
+
+module mncs.platform.compute_live.v1;
+
+use mncs.std.process.v1 as proc;
+use mncs.platform.process_live.v1 as live;
+use mncs.platform.compute.v1 as compute;
+
+record Product {
+    verified: bool,
+    exit_code: i64,
+    diagnostic: [byte; up_to 1024],
+    values: [byte; up_to 1024]
+}
+
+fn multiply(program: [byte; up_to 1024], cwd: [byte; up_to 1024], packet: [byte; up_to 4096])
+    -> (result: Product)
+    capability process_capability
+    effect process_run authorized_by process_capability
+{
+    if compute.dimension(packet) == 0 {
+        return Product { verified: false, exit_code: 64, diagnostic: [], values: [] };
+    }
+    let request: proc.ProcessRequest = proc.ProcessRequest {
+        program: program, argv: [], argv_count: 0, current_dir: cwd,
+        environment: [], environment_count: 0, resources: live.default_envelope(),
+        stdin: packet, stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 1024, stderr_limit: 1024, deadline_ms: 10000
+    };
+    let r: proc.ProcessResult = proc.run(request);
+    let ok: bool = r.has_exit_code && r.exit_code == 0 && !r.timed_out && !r.stdout_truncated && compute.verify(packet, r.stdout);
+    if ok {
+        return Product { verified: true, exit_code: 0, diagnostic: r.stderr, values: r.stdout };
+    }
+    return Product { verified: false, exit_code: select(r.has_exit_code, r.exit_code, -1), diagnostic: r.stderr, values: [] };
+}

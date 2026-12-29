@@ -1,0 +1,42 @@
+mncs 0.19;
+
+module mncs.platform.compute.v1;
+
+fn dimension(packet: [byte; up_to 4096]) -> (result: u64) {
+    if packet.len == 0 { return 0; }
+    let n: u64 = packet[0] as u64;
+    if n == 0 || n > 32 || packet.len != 1 + 2 * n * n { return 0; }
+    return n;
+}
+
+// CPU reference. The largest possible accumulator is 32 * 255 * 255.
+fn cell(packet: [byte; up_to 4096], index: u64) -> (result: u64) {
+    let n: u64 = dimension(packet);
+    if n == 0 || index >= n * n { return 256; }
+    let row: u64 = 1 + (index / n) * n;
+    let left: [byte; up_to 4096] = packet[row..row + n];
+    iterate k over left carrying total: u64 = 0 {
+        next total = total + (left[k] as u64) * (packet[1 + n * n + k * n + index % n] as u64);
+    }
+    return select(total > 255, 255, total);
+}
+
+fn verify(packet: [byte; up_to 4096], output: [byte; up_to 1024]) -> (result: bool) {
+    let n: u64 = dimension(packet);
+    if n == 0 || output.len != n * n { return false; }
+    iterate i over output carrying valid: bool = true {
+        next valid = valid && cell(packet, i) == (output[i] as u64);
+    }
+    return valid;
+}
+
+// Explicit CPU path for hosts without an authorized accelerator.
+fn multiply_cpu(packet: [byte; up_to 4096]) -> (result: [byte; up_to 1024]) {
+    let n: u64 = dimension(packet);
+    if n == 0 { return []; }
+    let shape: [byte; up_to 4096] = packet[1..1 + n * n];
+    iterate i over shape carrying product: [byte; 1024] = [0; 1024] {
+        next product = replace(product, i, cell(packet, i) as byte);
+    }
+    return product[0..n * n];
+}
