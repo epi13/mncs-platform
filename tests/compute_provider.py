@@ -59,3 +59,10 @@ if provider:
         identity = bytes(int(i % (n+1) == 0) for i in range(n*n))
         check(run(bytes([n]) + matrix + identity, 0) == matrix)
 print("PASS VM CPU + verification" + (" + provider" if provider else ""))
+
+for kinds, expected in [
+    ([], 128), ([4, 0, 255], 128), ([1, 2, 4], 1), ([2, 2], 0),
+    ([6, 5, 3], 2), ([6, 5], 1), ([6], 0),
+]:
+    check(call("choose", bytes(kinds))["Integer"]["value"] == expected)
+print("PASS automatic selection")

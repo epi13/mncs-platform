@@ -6,9 +6,18 @@ compiler=$projects/mncs-compiler
 vm=${MNCS_VM:-"$projects/mncs-vm/target/release/mncs-vm"}
 root=$(dirname "$0")/../..
 mkdir "$out"
-for fn in multiply_cpu verify; do
+for fn in multiply_cpu verify choose; do
     python3 -B "$compiler/tools/gen9.py" --compiler "$compiler/.build/gen10/stage3.elf" \
         --vm "$vm" --target "mncs:0.2:function:mncs.platform.compute.v1::$fn" \
         --output "$out/$fn.json" "$root/src/platform/compute.mncs" > "$out/$fn.receipt"
 done
-(cd "$out" && sha256sum *.json *.receipt > SHA256SUMS)
+target=mncs.platform.product_spirv.v1::kernel
+python3 -B "$compiler/tools/gen9.py" --compiler "$compiler/.build/gen10/stage3.elf" \
+    --vm "$vm" --target "mncs:0.2:function:$target" --output "$out/kernel.json" \
+    "$root/src/platform/product_spirv.mncs" > "$out/kernel.receipt"
+echo '[]' > "$out/args"
+"$vm" run --artifact "$out/kernel.json" --callable "$target" --args "$out/args" > "$out/words"
+python3 "$root/providers/compute/pack.py" < "$out/words" > "$out/product.spv"
+rm "$out/args" "$out/words"
+cp "$root/providers/compute/"*.py "$out/"
+(cd "$out" && sha256sum *.json *.receipt *.py *.spv > SHA256SUMS)

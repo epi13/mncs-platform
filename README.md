@@ -146,4 +146,4 @@ Licensed under [Apache License 2.0](LICENSE).
 
 ## Experimental compute
 
-[Portable matrix compute and provider qualification](docs/compute.md)
+[Automatic GPU selection, MNCS-generated SPIR-V and device qualification](docs/compute.md)

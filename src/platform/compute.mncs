@@ -40,3 +40,27 @@ fn multiply_cpu(packet: [byte; up_to 4096]) -> (result: [byte; up_to 1024]) {
     }
     return product[0..n * n];
 }
+
+// Vulkan device types 1..4, OpenCL GPU 5, VC4 GLES 6. CPU is explicit
+// sentinel 128. Unknown types and Vulkan CPU implementations are ineligible.
+fn preference(kind: u64) -> (result: u64) {
+    if kind == 2 { return 5; }
+    if kind == 1 { return 4; }
+    if kind == 3 { return 3; }
+    if kind == 5 { return 2; }
+    if kind == 6 { return 1; }
+    return 0;
+}
+
+record Choice { rank: u64, index: u64 }
+
+fn choose(kinds: [byte; up_to 128]) -> (result: u64) {
+    iterate i over kinds carrying best: Choice = Choice { rank: 0, index: 128 } {
+        let rank: u64 = preference(kinds[i] as u64);
+        next best = Choice {
+            rank: select(rank > best.rank, rank, best.rank),
+            index: select(rank > best.rank, i, best.index)
+        };
+    }
+    return best.index;
+}
