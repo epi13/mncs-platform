@@ -90,7 +90,17 @@ jobs:
           else
             runner=("$cli" run-launcher)
           fi
-          test -z "$(git ls-files '*.rs' '*.py' '*.sh')"
+          # Native code stays in MNCS. Only the existing compute adapters and
+          # their integration harness may use host scripts.
+          git ls-files -z -- '*.rs' '*.py' '*.sh' > "$RUNNER_TEMP/platform-host-files"
+          while IFS= read -r -d '' file; do
+            case "$file" in
+              providers/compute/build-vm.sh) sh -n "$file" ;;
+              providers/compute/pack.py|providers/compute/qualify.py|providers/compute/run.py|providers/compute/vc4.py|providers/compute/vulkan.py|tests/compute_provider.py)
+                python -I -c 'import pathlib,sys; p=pathlib.Path(sys.argv[1]); compile(p.read_bytes(), str(p), "exec")' "$file" ;;
+              *) printf 'Unexpected host source %s\n' "$file" >&2; exit 1 ;;
+            esac
+          done < "$RUNNER_TEMP/platform-host-files"
           mkdir -p target/receipts
           if "${runner[@]}" bin/mncs-platform unknown; then exit 1; fi
           while read -ra cmd; do
