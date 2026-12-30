@@ -24,3 +24,19 @@ test device_boundaries() -> (result: TestResult) {
         && dev.device(9,4096,2160,33,0,0,0,0,0)==0
         && dev.event(2,61,1)==43 && dev.event(2,64,0)==0,30802));
 }
+
+test linux_sdl2() -> (result: TestResult) {
+    return from_assertion(equals_bool(true,
+        dev.sdl2(256,0,0,0,0,0)==113 && dev.sdl2(768,61,3,0,0,0)==43 &&
+        dev.sdl2(768,61,64,0,0,0)==61 && dev.sdl2(1025,0,0,1,0,0)==256 &&
+        dev.sdl2(1025,0,0,3,0,0)==109 && dev.sdl2(1027,0,0,0,4294967295,0)==106 &&
+        dev.sdl2(1027,0,0,0,1,0)==107 && dev.sdl2(512,0,0,0,0,3)==257 &&
+        dev.sdl2(512,0,0,0,0,6)==258 && dev.sdl2(32768,0,0,0,0,0)==259 &&
+        dev.sdl2(999,0,0,0,0,0)==0,30811));
+}
+test startup_commands() -> (result: TestResult) {
+    let link:[byte;up_to 96]=dev.startup_argv(10);
+    return from_assertion(equals_bool(true,link.len==17 && link[2]==0 &&
+        dev.startup_argv(0).len==0 && dev.startup_argv(40).len==0 &&
+        dev.settle_ms(30)==2000 && dev.settle_ms(31)==0,30812));
+}

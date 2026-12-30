@@ -56,6 +56,7 @@ fn mount_flags(slot:u64) -> (result:u64) {
 }
 
 fn device(op:u64,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64) -> (result:u64) {
+    if op == 12 { return sdl2(a,b,c,d,e,f); }
     if op == 1 { return event(a,b,c); }
     if op == 2 { return rectangle(a,b,c,d,e,f); }
     if op == 3 {
@@ -102,3 +103,41 @@ fn probe() -> (result:u64) {
     if device(1,2,1073741906,0,0,0,0,0,0)!=107 { return 0; }
     return 8;
 }
+
+// SDL2 event type, key symbol, modifiers, button, signed wheel word,
+// window event. Values above ASCII are provider requests.
+fn sdl2(kind:u64,key:u64,mods:u64,button:u64,wheel:u64,window:u64) -> (result:u64) {
+    if kind==256 {return event(1,0,0);}
+    if kind==768 {return event(2,key,mods&3);}
+    if kind==1025 {
+        if button==3 {return event(5,0,0);}
+        return select(button==1,256,0);
+    }
+    if kind==1027 && wheel!=0 && wheel<=4294967295 {
+        return event(select(wheel<2147483648,3,4),0,0);
+    }
+    if kind==512 {
+        if window==3 {return 257;}
+        if window==6 {return 258;}
+    }
+    return select(kind==32768,259,0);
+}
+
+// Fixed argument vectors, separated by NUL. No shell or inherited input.
+fn startup_argv(op:u64) -> (result:[byte;up_to 96]) {
+    if op==10 {return [105,112,0,108,105,110,107,0,115,101,116,0,108,111,0,117,112];} // ip link set lo up
+    if op==11 {return [117,100,101,118,100,0,45,45,100,97,101,109,111,110];} // udevd --daemon
+    if op==12 {return [117,100,101,118,97,100,109,0,116,114,105,103,103,101,114,0,45,45,116,121,112,101,61,115,117,98,115,121,115,116,101,109,115,0,45,45,97,99,116,105,111,110,61,97,100,100];} // udevadm trigger --type=subsystems --action=add
+    if op==13 {return [117,100,101,118,97,100,109,0,116,114,105,103,103,101,114,0,45,45,116,121,112,101,61,100,101,118,105,99,101,115,0,45,45,97,99,116,105,111,110,61,97,100,100];} // udevadm trigger --type=devices --action=add
+    if op==20 {return [109,111,100,112,114,111,98,101,0,98,114,99,109,102,109,97,99];} // modprobe brcmfmac
+    if op==21 {return [109,111,100,112,114,111,98,101,0,118,99,52];} // modprobe vc4
+    if op==22 {return [109,111,100,112,114,111,98,101,0,118,51,100];} // modprobe v3d
+    if op==23 {return [109,111,100,112,114,111,98,101,0,104,105,100,95,103,101,110,101,114,105,99];} // modprobe hid_generic
+    if op==24 {return [109,111,100,112,114,111,98,101,0,117,115,98,104,105,100];} // modprobe usbhid
+    if op==30 {return [117,100,101,118,97,100,109,0,115,101,116,116,108,101,0,45,45,116,105,109,101,111,117,116,61,49,50];} // udevadm settle --timeout=12
+    if op==31 {return [105,119,0,114,101,103,0,115,101,116,0,85,83];} // iw reg set US
+    if op==32 {return [105,112,0,108,105,110,107,0,115,101,116,0,119,108,97,110,48,0,117,112];} // ip link set wlan0 up
+    if op==33 {return [99,104,111,119,110,0,97,118,97,104,105,58,97,118,97,104,105,0,47,114,117,110,47,97,118,97,104,105,45,100,97,101,109,111,110];} // chown avahi:avahi /run/avahi-daemon
+    return [];
+}
+fn settle_ms(op:u64) -> (result:u64) {return select(op==30,2000,0);}
