@@ -1,0 +1,35 @@
+mncs 0.19;
+module mncs.platform.linux_lifecycle.v1;
+
+// Branches are returned as bounded effect identifiers. No command strings.
+fn launch_effect(role: u64, bound: bool, trial: bool) -> (result: u64) {
+    if role == 3 { return 5; }
+    if !bound { return 0; }
+    if role == 1 { return select(trial, 1, 2); }
+    if role == 2 { return select(trial, 3, 4); }
+    return 0;
+}
+
+// A file observation is valid only if it refers to this start, child and image.
+fn receipt_fresh(changed: bool, same_child: bool, same_artifact: bool) -> (result: u64) {
+    return select(changed && same_child && same_artifact, 1, 0);
+}
+
+// No irreversible promotion before a signed, complete candidate and a live probe.
+fn replace_effect(action: u64, durable: bool, admitted: bool, previous: bool) -> (result: u64) {
+    if action == 1 { return 1; }
+    if action == 2 && durable { return 2; }
+    if action == 3 && previous { return 3; }
+    if action == 0 && admitted { return 4; }
+    return 0;
+}
+
+fn transport_profile(arch: u64) -> (result: u64) {
+    if arch == 1 { return 303; }
+    if arch == 2 { return 314; }
+    return 0;
+}
+
+fn contract() -> (result: u64) {
+    return launch_effect(1,true,true) +% receipt_fresh(true,true,true) +% replace_effect(2,true,false,true) +% transport_profile(1);
+}
