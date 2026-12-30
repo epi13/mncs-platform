@@ -1,0 +1,104 @@
+mncs 0.19;
+module mncs.platform.linux_device.v1;
+
+// Input codes are platform-neutral. The host transcribes SDL events and
+// performs the requested operation. Negative wheel deltas have their own tag.
+fn event(kind:u64, code:u64, shifted:u64) -> (result:u64) {
+    if kind == 1 { return 113; }
+    if kind == 2 {
+        if code == 1073741906 { return 107; }
+        if code == 1073741905 { return 106; }
+        if code == 61 && shifted != 0 { return 43; }
+        if code == 13 { return 59; }
+        if code == 8 { return 60; }
+        if code >= 32 && code <= 126 && code != 64 { return code; }
+    }
+    if kind == 3 { return 107; }
+    if kind == 4 { return 106; }
+    if kind == 5 { return 109; }
+    return 0;
+}
+
+// Check extents by subtraction after the origin check, before hardware access.
+fn rectangle(w:u64,h:u64,x:u64,y:u64,dx:u64,dy:u64) -> (result:u64) {
+    if w == 0 || h == 0 || w > 4096 || h > 2160 || x > w || y > h { return 0; }
+    return select(dx <= w-x && dy <= h-y,1,0);
+}
+
+// First root: device mount, console, proc, sys, bounded media wait, root,
+// two binds, detach staging, move device views, switch. 0 refuses; 15 waits.
+fn first(step:u64,attempt:u64,ready:u64) -> (result:u64) {
+    if step >= 13 { return 0; }
+    if step == 4 && ready == 0 { return select(attempt < 20,15,0); }
+    if step == 0 { return 32; }
+    if step == 1 { return 1; }
+    if step == 2 { return 33; }
+    if step == 3 { return 34; }
+    if step == 4 { return 2; }
+    if step == 5 { return 35; }
+    if step == 6 { return 36; }
+    if step == 7 { return 37; }
+    if step == 8 { return 3; }
+    if step == 9 { return 38; }
+    if step == 10 { return 39; }
+    if step == 11 { return 40; }
+    return 4;
+}
+
+// Bounded scalar ABI for generated code and the admitted VM.
+// Opcodes 32..40 reference the kernel adapter mount descriptors.
+// 1 console, 2 media present, 3 detach staging, 4 switch root.
+fn mount_flags(slot:u64) -> (result:u64) {
+    if slot == 3 { return 1024; }
+    if slot == 4 || slot == 5 { return 4096; }
+    if slot >= 6 && slot <= 8 { return 8192; }
+    return 0;
+}
+
+fn device(op:u64,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64) -> (result:u64) {
+    if op == 1 { return event(a,b,c); }
+    if op == 2 { return rectangle(a,b,c,d,e,f); }
+    if op == 3 {
+        if a > 16777215 || b > 16777215 || d > 4096 { return 0; }
+        return select(c == 0 || (c >= 32 && c <= 126 && c != 64),1,0);
+    }
+    if op == 4 { return select(a>=780 && a<=4096 && b>=390 && b<=2160 && (a!=c || b!=d),1,0); }
+    if op == 5 { return select(a>=3 && b>23000 && b<70000 && c==1 && d==1 && e==0,1,0); }
+    if op == 6 { return select(a<4,800,10000); }
+    if op == 7 {
+        if a<c || b<d { return 0; }
+        return select(a-c<e && b-d<f,g,0);
+    }
+    if op == 8 { return first(a,b,c); }
+    if op == 10 { return mount_flags(a); }
+    if op == 11 { return select(a==1 && b==0,1,0); }
+    if op == 9 { return select(a>0 && a<=4096 && b>0 && b<=2160 && c<=32,1,0); }
+    return 0;
+}
+
+// Fixed startup effect identifiers. Optional drivers may be built into the
+// kernel. A missing network link or unprepared workspace is never success.
+fn startup(index:u64, previous_ok:bool) -> (result:u64) {
+    if index == 0 { return 1; }
+    if !previous_ok && (index == 1 || index == 2 || index == 13 || index == 14) { return 0; }
+    if index == 1 { return 10; }
+    if index == 2 { return 11; }
+    if index == 3 { return 12; }
+    if index == 4 { return 13; }
+    if index >= 5 && index <= 9 { return 20 +% (index - 5); }
+    if index == 10 { return 30; }
+    if index == 11 { return 31; }
+    if index == 12 { return 32; }
+    if index == 13 { return 33; }
+    if index == 14 { return 40; }
+    return 0;
+}
+
+fn probe() -> (result:u64) {
+    if first(4,19,0)!=15 || first(4,20,0)!=0 || first(4,20,1)!=2 { return 0; }
+    if startup(13,false)!=0 || startup(14,true)!=40 { return 0; }
+    if mount_flags(3)!=1024 || mount_flags(5)!=4096 || mount_flags(8)!=8192 { return 0; }
+    if device(2,800,600,799,599,1,1,0,0)!=1 || device(2,800,600,799,599,2,1,0,0)!=0 { return 0; }
+    if device(1,2,1073741906,0,0,0,0,0,0)!=107 { return 0; }
+    return 8;
+}
