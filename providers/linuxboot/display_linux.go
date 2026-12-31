@@ -39,7 +39,16 @@ func pulse(data []byte, expected uint64) []byte {
 	if n != 10 || e != nil || draws < 2 || draws > frames || first == 0 || probe != 1 || last > worst {
 		return nil
 	}
-	return []byte(fmt.Sprintf("%d %d %d %d %d %d %d %d %d\n", frames, pid, stamp, draws, first, inputs, last, worst, probe))
+	var w, h, raster, probeMS uint64
+	rest := strings.Fields(string(data))
+	if len(rest) != 14 {
+		return nil
+	}
+	n, e = fmt.Sscan(strings.Join(rest[10:], " "), &w, &h, &raster, &probeMS)
+	if n != 4 || e != nil || w < 780 || w > 4096 || h < 390 || h > 2160 || raster > 4294967295 || probeMS > 18000 {
+		return nil
+	}
+	return []byte(fmt.Sprintf("%d %d %d %d %d %d %d %d %d %d %d %d %d\n", frames, pid, stamp, draws, first, inputs, last, worst, probe, w, h, raster, probeMS))
 }
 func mirrorPulse(ack string, pid uint64, stop <-chan struct{}) {
 	var previous string

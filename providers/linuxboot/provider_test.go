@@ -91,10 +91,10 @@ func TestRootDisplay(t *testing.T) {
 	}
 }
 func TestPresentationCounters(t *testing.T) {
-	if string(pulse([]byte("18 7 123 kmsdrm 3 42000 2 10 30 1"), 7)) != "18 7 123 3 42000 2 10 30 1\n" {
+	if string(pulse([]byte("18 7 123 kmsdrm 3 42000 2 10 30 1 960 540 123 77"), 7)) != "18 7 123 3 42000 2 10 30 1 960 540 123 77\n" {
 		t.Fatal("counters")
 	}
-	for _, s := range []string{"18 7 123 kmsdrm 3 42000 2 10 30 0", "18 7 123 kmsdrm 19 42000 2 10 30 1", "18 7 123 kmsdrm 1 42000 2 10 30 1"} {
+	for _, s := range []string{"18 7 123 kmsdrm 3 42000 2 10 30 1 0 540 1 2", "18 7 123 kmsdrm 3 42000 2 10 30 0 960 540 1 2", "18 7 123 kmsdrm 19 42000 2 10 30 1", "18 7 123 kmsdrm 1 42000 2 10 30 1"} {
 		if pulse([]byte(s), 7) != nil {
 			t.Fatal("incoherent counters")
 		}
