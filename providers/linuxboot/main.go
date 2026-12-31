@@ -70,6 +70,10 @@ func prepare(v *VM, role string) (Manifest, string) {
 	}
 	launch := v.effect("launch_effect", kind, op != 0, op == 2)
 	check(launch != 0, "MNCS refused boot")
+	if role == "display" && exists("/etc/mncs-display.json") {
+		check(hash(get(join(d, "image.zip"))) == m.SHA256, "cached base mismatch")
+		return immutableDisplay(m, good)
+	}
 	tmp, err := os.MkdirTemp(base, ".run-")
 	must(err)
 	defer os.RemoveAll(tmp)

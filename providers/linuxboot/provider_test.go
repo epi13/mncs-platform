@@ -57,3 +57,46 @@ func TestPresentationPulse(t *testing.T) {
 		}
 	}
 }
+
+func TestRootDisplay(t *testing.T) {
+	root := t.TempDir()
+	m := Manifest{SHA256: "original", Runtime: "rt", Build: 22, Epoch: 8}
+	d := rootDisplay{"mncs.alpine.root-display/1", "original", "rt", 8, 22, map[string]string{}}
+	for _, f := range []string{"bin/mncs-desktop", "target/devices/terminal", "target/devices/screen", "target/devices/atlas", "artifacts/build.json"} {
+		name := "mncs-tui/" + f
+		dir(join(root, name[:strings.LastIndex(name, "/")]))
+		put(join(root, name), []byte(f))
+		d.Files[name] = hash([]byte(f))
+	}
+	checkDisplay(d, m, root)
+	for _, k := range []string{"base", "content", "missing", "escape"} {
+		bad := d
+		bad.Files = map[string]string{}
+		for n, v := range d.Files {
+			bad.Files[n] = v
+		}
+		switch k {
+		case "base":
+			bad.Parent = "other"
+		case "content":
+			bad.Files["mncs-tui/target/devices/atlas"] = hash(nil)
+		case "missing":
+			delete(bad.Files, "mncs-tui/target/devices/screen")
+		case "escape":
+			bad.Files["../x"] = hash(nil)
+		}
+		if attempt(func() { checkDisplay(bad, m, root) }) == nil {
+			t.Fatal(k)
+		}
+	}
+}
+func TestPresentationCounters(t *testing.T) {
+	if string(pulse([]byte("18 7 123 kmsdrm 3 42000 2 10 30 1"), 7)) != "18 7 123 3 42000 2 10 30 1\n" {
+		t.Fatal("counters")
+	}
+	for _, s := range []string{"18 7 123 kmsdrm 3 42000 2 10 30 0", "18 7 123 kmsdrm 19 42000 2 10 30 1", "18 7 123 kmsdrm 1 42000 2 10 30 1"} {
+		if pulse([]byte(s), 7) != nil {
+			t.Fatal("incoherent counters")
+		}
+	}
+}

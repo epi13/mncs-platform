@@ -1,8 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -28,7 +31,15 @@ func pulse(data []byte, expected uint64) []byte {
 	if e != nil || n != 4 || frames < 2 || pid != expected || pid <= 1 || driver != "kmsdrm" {
 		return nil
 	}
-	return []byte(fmt.Sprintf("%d %d %d\n", frames, pid, stamp))
+	if len(strings.Fields(string(data))) == 4 {
+		return []byte(fmt.Sprintf("%d %d %d\n", frames, pid, stamp))
+	}
+	var draws, first, inputs, last, worst, probe uint64
+	n, e = fmt.Sscan(string(data), &frames, &pid, &stamp, &driver, &draws, &first, &inputs, &last, &worst, &probe)
+	if n != 10 || e != nil || draws < 2 || draws > frames || first == 0 || probe != 1 || last > worst {
+		return nil
+	}
+	return []byte(fmt.Sprintf("%d %d %d %d %d %d %d %d %d\n", frames, pid, stamp, draws, first, inputs, last, worst, probe))
 }
 func mirrorPulse(ack string, pid uint64, stop <-chan struct{}) {
 	var previous string
@@ -49,4 +60,43 @@ func mirrorPulse(ack string, pid uint64, stop <-chan struct{}) {
 		case <-clock.C:
 		}
 	}
+}
+
+// A generation may carry a separately signed display for an already
+// accepted companion. This never changes the rolling channel or its epoch.
+type rootDisplay struct {
+	Schema, Parent, Runtime string
+	Epoch, Build            uint64
+	Files                   map[string]string
+}
+
+func checkDisplay(d rootDisplay, m Manifest, root string) {
+	check(d.Schema == "mncs.alpine.root-display/1" && m.SHA256 == d.Parent && m.Runtime == d.Runtime && m.Epoch == d.Epoch && m.Build == d.Build, "wrong display base")
+	check(len(d.Files) >= 5 && len(d.Files) <= 48, "display file count")
+	for _, name := range []string{"mncs-tui/bin/mncs-desktop", "mncs-tui/target/devices/terminal", "mncs-tui/target/devices/screen", "mncs-tui/target/devices/atlas", "mncs-tui/artifacts/build.json"} {
+		check(len(d.Files[name]) == 64, "incomplete display")
+	}
+	var total int64
+	for name, want := range d.Files {
+		check(filepath.IsLocal(name) && filepath.Clean(name) == name && strings.HasPrefix(name, "mncs-tui/"), "display path")
+		path := join(root, name)
+		info, e := os.Lstat(path)
+		must(e)
+		total += info.Size()
+		check(info.Mode().IsRegular() && info.Mode().Perm()&0022 == 0 && total <= 16<<20 && hash(get(path)) == want, "display content")
+	}
+}
+func immutableDisplay(m Manifest, accepted uint64) (Manifest, string) {
+	const file = "/etc/mncs-display.json"
+	const root = "/opt/g/ui"
+	check(m.Epoch == accepted && arch == "aarch64", "unaccepted display base")
+	raw := get(file)
+	check(len(raw) <= 16384, "display manifest size")
+	verify(raw, get(file+".sig"), "root-display-v1")
+	var d rootDisplay
+	must(json.Unmarshal(raw, &d))
+	checkDisplay(d, m, root)
+	m.SHA256 = hash(raw)
+	check("sha256:"+m.SHA256 == strings.TrimSpace(string(get("/etc/mncs-display.sha256"))), "display binding")
+	return m, root
 }
