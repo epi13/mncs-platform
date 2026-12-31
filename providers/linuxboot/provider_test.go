@@ -91,6 +91,15 @@ func TestRootDisplay(t *testing.T) {
 	}
 }
 func TestPresentationCounters(t *testing.T) {
+	const head = "18 7 123 kmsdrm 3 42000 2 10 30 1 960 540 123 77 "
+	if string(pulse([]byte(head+"35 600 900"), 7)) != "18 7 123 3 42000 2 10 30 1 960 540 123 77 35 600 900\n" {
+		t.Fatal("raster counters")
+	}
+	for _, tail := range []string{"3 0 9", "1 9 8", "3 5", "3 2 5 9", "18001 1 2"} {
+		if pulse([]byte(head+tail), 7) != nil {
+			t.Fatal(tail)
+		}
+	}
 	if string(pulse([]byte("18 7 123 kmsdrm 3 42000 2 10 30 1 960 540 123 77"), 7)) != "18 7 123 3 42000 2 10 30 1 960 540 123 77\n" {
 		t.Fatal("counters")
 	}
