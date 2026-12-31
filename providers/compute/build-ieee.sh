@@ -13,6 +13,7 @@ emit() {
         --vm "$vm" --target "mncs:0.2:function:$2" --output "$out/$1.json" "$3" > "$out/$1.receipt"
 }
 emit cpu mncs.compiler.gpu_ieee.v1::cpu "$src/gpu_ieee.mncs"
+emit qualification_probe mncs.platform.compute.v1::qualification_probe "$root/src/platform/compute.mncs"
 emit choose mncs.platform.compute.v1::choose "$root/src/platform/compute.mncs"
 for fn in choose_current choose_ieee; do
     emit "$fn" "mncs.fabric.gpu.v1::$fn" "$fabric/src/fabric/gpu.mncs"

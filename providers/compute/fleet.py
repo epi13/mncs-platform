@@ -108,42 +108,12 @@ def run(root, vm, workers, packet, expected):
         Path.home() / ".local/state/mncs-fabric/controller.sock"
     )
     try:
-        probe = bytes([2, 1, 2, 3, 4, 5, 6, 7, 8])
-        if (root / "fold.bin").exists():
-            probe = bytes(
-                [
-                    4,
-                    2,
-                    0,
-                    144,
-                    136,
-                    0,
-                    0,
-                    120,
-                    132,
-                    1,
-                    1,
-                    160,
-                    128,
-                    3,
-                    2,
-                    128,
-                    136,
-                    2,
-                    3,
-                    1,
-                    0,
-                ]
-            )
         ieee = (root / "ieee4.spv").exists()
-        if ieee:
-            w = packet[0]
-            probe = (
-                bytes([w, 1, 2, 2, 1, 0, 1, 2, 0, 0, 0, 0])
-                + bytes(w)
-                + (1).to_bytes(w, "little") * 2
-                + bytes(5 * w)
-            )
+        profile = packet[:1] if ieee else bytes([int((root / "fold.bin").exists())])
+        result = invoke(vm, root, "qualification_probe", profile, module="mncs.platform.compute.v1")
+        probe = bytes(v["Byte"] for v in result["Sequence"]["elements"])
+        if not probe:
+            raise ValueError("invalid qualification profile")
         answer = reference(vm, root, probe)
         current = sessions(client, workers)
         candidates = []

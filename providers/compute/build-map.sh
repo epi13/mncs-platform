@@ -22,6 +22,7 @@ emit source "$name" "$source"
 for fn in select_ops lower cpu gles; do
     emit "$fn" "mncs.compiler.gpu_${profile}.v1::$fn" "${MNCS_GPU_SOURCE:-$compiler/src/compiler/gpu_${profile}.mncs}"
 done
+emit qualification_probe mncs.platform.compute.v1::qualification_probe "$root/src/platform/compute.mncs"
 emit choose mncs.platform.compute.v1::choose "$root/src/platform/compute.mncs"
 fabric=${MNCS_FABRIC:-"$projects/mncs-fabric"}
 if [ -f "$fabric/src/fabric/gpu.mncs" ]; then

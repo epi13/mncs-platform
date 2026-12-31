@@ -65,3 +65,19 @@ for node in artifact["code"]["mncs-selected-ssa"]["module"]["nodes"]:
         node["S"] = "sub"
 check(not selected(artifact))
 print("PASS scalar VM parity, malformed programs, packets and unsupported operator")
+
+# Compare the qualification ABI to the original provider wire fixtures.
+def probe(profile):
+    result = invoke(vm, root, "qualification_probe", profile, module="mncs.platform.compute.v1")
+    return bytes(v["Byte"] for v in result["Sequence"]["elements"])
+
+
+check(probe(b"\x00") == bytes([2, 1, 2, 3, 4, 5, 6, 7, 8]))
+check(probe(b"\x01") == bytes.fromhex("0402009088000078840101a0800302808802030100"))
+for width in (4, 8):
+    header = bytes([width, 1, 2, 2, 1, 0, 1, 2, 0, 0, 0, 0])
+    cells = b"".join(i.to_bytes(width, "little") for i in (0, 1, 1, 0, 0, 0, 0, 0))
+    check(probe(bytes([width])) == header + cells)
+for invalid in (b"", b"\x02", b"\xff"):
+    check(not probe(invalid))
+print("PASS qualification packet parity and unsupported profiles")

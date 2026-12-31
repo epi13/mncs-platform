@@ -64,3 +64,20 @@ fn choose(kinds: [byte; up_to 128]) -> (result: u64) {
     }
     return best.index;
 }
+
+// Qualification packets for map (0), fold (1), and IEEE lane widths (4/8).
+fn qualification_probe(profile: [byte; up_to 1]) -> (result: [byte; up_to 76]) {
+    if profile.len != 1 { return []; }
+    if profile[0] == 0 { return [2,1,2,3,4,5,6,7,8]; }
+    if profile[0] == 1 {
+        return [4,2,0,144,136,0,0,120,132,1,1,160,128,3,2,128,136,2,3,1,0];
+    }
+    let width: u64 = profile[0] as u64;
+    if width != 4 && width != 8 { return []; }
+    let header: [byte; 12] = [profile[0],1,2,2,1,0,1,2,0,0,0,0];
+    let blank: [byte; 76] = [0; 76];
+    let program: [byte; 76] = copy_span(blank, 0, header, 0, 12);
+    let first: [byte; 76] = replace(program, 12 + width, 1);
+    let both: [byte; 76] = replace(first, 12 + 2 * width, 1);
+    return both[0..12 + 8 * width];
+}
