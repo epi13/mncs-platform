@@ -46,3 +46,14 @@ func TestArchiveBoundary(t *testing.T) {
 		t.Fatal("archive escaped root")
 	}
 }
+
+func TestPresentationPulse(t *testing.T) {
+	if string(pulse([]byte("9 44 121 kmsdrm\n"), 44)) != "9 44 121\n" {
+		t.Fatal("valid")
+	}
+	for _, line := range []string{"1 44 121 kmsdrm", "2 44 12 dummy", "2 45 12 kmsdrm", "3 44", "-1 44 121 kmsdrm"} {
+		if pulse([]byte(line), 44) != nil {
+			t.Fatal(line)
+		}
+	}
+}
