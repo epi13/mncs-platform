@@ -100,6 +100,9 @@ func supervise(v *VM, role string) {
 	if display {
 		desktop := join(run, "mncs-tui")
 		ack = join(base, "display.frame")
+		if run == "/opt/g/ui" {
+			ack = "/run/workspace/display.frame"
+		}
 		os.Remove(ack)
 		c = exec.Command(join(desktop, "bin/mncs-desktop"), "--graphics")
 		c.Env = append(os.Environ(), "MNCS_DESKTOP_COMPOSITION="+join(desktop, "artifacts/constrained.profile"), "MNCS_FRAME_ACK="+ack)
