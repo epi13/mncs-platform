@@ -37,7 +37,7 @@ func graphicsCounters(raw []byte, pid uint64) []byte {
 		}
 		n[i] = v
 	}
-	if pid <= 1 || n[0] != pid || n[2] > n[3] || n[7] > 1200 || n[8] > 60000000 || n[9] > n[10] || n[10] > n[11] || n[12] > n[7] || n[13] > n[14] || n[14] > n[15] || (n[7] == 0) != (n[8] == 0) {
+	if pid <= 1 || n[0] != pid || n[2] > n[3] || n[7] > 2400 || n[8] > 60000000 || n[9] > n[10] || n[10] > n[11] || n[12] > n[7] || n[13] > n[14] || n[14] > n[15] || (n[7] == 0) != (n[8] == 0) {
 		return nil
 	}
 	return []byte(strings.Join(fields, " ") + "\n")

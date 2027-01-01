@@ -10,7 +10,7 @@ func TestCounters(t *testing.T) {
 	if string(graphicsCounters([]byte(raw), 42)) != raw+"\n" {
 		t.Fatal("valid counters")
 	}
-	for _, s := range []string{raw + " 1", raw[3:], strings.Replace(raw, "412", "1201", 1), strings.Replace(raw, "34000", "0", 1), strings.Replace(raw, "4096", "oops", 1), strings.Replace(raw, "12000000", "0", 1)} {
+	for _, s := range []string{raw + " 1", raw[3:], strings.Replace(raw, "412", "2401", 1), strings.Replace(raw, "34000", "0", 1), strings.Replace(raw, "4096", "oops", 1), strings.Replace(raw, "12000000", "0", 1)} {
 		if graphicsCounters([]byte(s), 42) != nil {
 			t.Fatal(s)
 		}
