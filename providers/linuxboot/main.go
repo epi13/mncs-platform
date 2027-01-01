@@ -70,6 +70,10 @@ func prepare(v *VM, role string) (Manifest, string) {
 	}
 	launch := v.effect("launch_effect", kind, op != 0, op == 2)
 	check(launch != 0, "MNCS refused boot")
+	if role == "display" && exists("/etc/mncs-display.json") {
+		check(hash(get(join(d, "image.zip"))) == m.SHA256, "cached base mismatch")
+		return immutableDisplay(m, good)
+	}
 	tmp, err := os.MkdirTemp(base, ".run-")
 	must(err)
 	defer os.RemoveAll(tmp)
@@ -90,12 +94,19 @@ func supervise(v *VM, role string) {
 	m, run := prepare(v, role)
 	ack := join(roll, "status/desktop-status.json")
 	c := exec.Command(join(run, "bin/mncs-alpine-ctl"), "rolling")
+	var selectedProvider string
+	if !display && exists(serviceManifest) {
+		c, selectedProvider = statusCommand(m)
+	}
 	if strings.HasPrefix(url, "http://127.0.0.1:") {
 		c.Args = append(c.Args, "--fixture", url)
 	}
 	if display {
 		desktop := join(run, "mncs-tui")
 		ack = join(base, "display.frame")
+		if run == "/opt/g/ui" {
+			ack = "/run/workspace/display.frame"
+		}
 		os.Remove(ack)
 		c = exec.Command(join(desktop, "bin/mncs-desktop"), "--graphics")
 		c.Env = append(os.Environ(), "MNCS_DESKTOP_COMPOSITION="+join(desktop, "artifacts/constrained.profile"), "MNCS_FRAME_ACK="+ack)
@@ -157,10 +168,24 @@ func supervise(v *VM, role string) {
 		check(result == 1, "native trial timeout")
 		mark(role+".good", m.Epoch)
 		os.Remove(join(base, role+".trial"))
-		receipt := enc(M{"boot": strings.TrimSpace(string(get("/proc/sys/kernel/random/boot_id"))), "build": m.Build, "epoch": m.Epoch, "policy": hash(get(policy)), "image": m.SHA256, "pid": c.Process.Pid, "provider": "mncs.platform.linux_lifecycle.v1"})
+		fields := M{"boot": strings.TrimSpace(string(get("/proc/sys/kernel/random/boot_id"))), "build": m.Build, "epoch": m.Epoch, "policy": hash(get(policy)), "image": m.SHA256, "pid": c.Process.Pid, "provider": "mncs.platform.linux_lifecycle.v1"}
+		if selectedProvider != "" {
+			fields["status_provider"] = selectedProvider
+		}
+		receipt := enc(fields)
 		put(join(base, role+".receipt"), receipt)
 		if display {
+			if os.Getenv("SDL_VIDEODRIVER") == "kmsdrm" && os.Getuid() == 1001 {
+				stop := make(chan struct{})
+				defer close(stop)
+				go mirrorPulse(ack, pid, stop)
+			}
 			fmt.Printf("MNCS_DISPLAY_ACCEPTED %s %s", receipt, data)
+		}
+		if !display && arch == "aarch64" && os.Getuid() == 1000 && exists(rollingFile) {
+			stop := make(chan struct{})
+			defer close(stop)
+			go watchConsumer(c.Process.Pid, stop)
 		}
 		v.close()
 		select {
@@ -190,12 +215,20 @@ func rootLaunch(role string) {
 		groups = []int{1001, 23, 27, 29}
 		env = append(env, "XDG_STATE_HOME=/home/workspace/.local/state", "XDG_RUNTIME_DIR=/run/workspace", "SDL_VIDEODRIVER=kmsdrm", "SDL_VIDEO_DRIVER=kmsdrm", "SDL_KMSDRM_DEVICE_INDEX=0")
 		if role == "display" {
+			preparePulse(uid)
+			prepareCounter(graphicsFile, uid)
 			f, e := os.OpenFile("/run/mncs-hdmi-receipt", os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, 0644)
 			must(e)
 			must(f.Chmod(0644))
 			must(syscall.Dup3(int(f.Fd()), 1, 0))
 		}
 	case "consumer", "consumer-watch":
+		if role == "consumer" {
+			prepareCounter(rollingFile, uid)
+			if exists(serviceManifest) {
+				prepareStatusRoot()
+			}
+		}
 	default:
 		panic("unknown role")
 	}
