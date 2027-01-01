@@ -208,6 +208,7 @@ func rolling() {
 	var events uint64
 	var online bool
 	var verified string
+	statusOutput := statusFiles()
 	publish := func(force bool) {
 		status := project(st)
 		line := string(e.v.policy("render_desktop_status", st).data())
@@ -221,8 +222,7 @@ func rolling() {
 		status["producer_reachable"] = online
 		status["manifest_verified_at_utc"] = verified
 		b := append(enc(status), '\n')
-		put(join(roll, "status/desktop-status.line"), []byte(line+"\n"))
-		put(join(roll, "status/desktop-status.json"), b)
+		statusLine(statusOutput, line, b)
 		sig := fmt.Sprint([]any{status["running_build_id"], status["last_good_build_id"], status["generation_epoch"], status["phase"], status["last_change_sec"]})
 		events++
 		op := e.v.decide("journal_action", force, sig != last, events)

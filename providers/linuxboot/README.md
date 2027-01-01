@@ -12,3 +12,21 @@ and the file digests under /opt/g/ui. It does not advance the companion
 channel. Missing or inconsistent evidence stops the display launch.
 The root-owned /run directory holds numeric acknowledgements in mncs-ui.
 The workspace user owns only that file. Display contents stay private.
+
+## Pi live status and graphics
+
+A generation with /etc/mncs-status-provider.json verifies a detached
+mncs-alpine-status-provider-v1 signature, the accepted companion, runtime,
+epoch, build and the installed launcher's digest. The original admission,
+archive verification and resident challenge still run. The launcher runs
+the rolling role under the operator UID. Its receipt records the provider
+manifest hash. A missing or invalid signature on a selected manifest fails
+the service. The standard path for other images is unchanged.
+
+The line and JSON views are regenerated in /run/mncs-live-status on tmpfs.
+Stable links preserve readers in the rolling status directory. A reboot
+cannot expose yesterday's values as fresh proof. The journal, pending and
+last-good records, event history, resident requests and durable application
+state continue to use their original paths. A legacy atomic writer replaces
+the links during fallback. The graphics and consumer observation files
+in /run carry bounded numeric counters and have no authority over adoption.

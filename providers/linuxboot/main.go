@@ -94,6 +94,10 @@ func supervise(v *VM, role string) {
 	m, run := prepare(v, role)
 	ack := join(roll, "status/desktop-status.json")
 	c := exec.Command(join(run, "bin/mncs-alpine-ctl"), "rolling")
+	var selectedProvider string
+	if !display && exists(serviceManifest) {
+		c, selectedProvider = statusCommand(m)
+	}
 	if strings.HasPrefix(url, "http://127.0.0.1:") {
 		c.Args = append(c.Args, "--fixture", url)
 	}
@@ -164,7 +168,11 @@ func supervise(v *VM, role string) {
 		check(result == 1, "native trial timeout")
 		mark(role+".good", m.Epoch)
 		os.Remove(join(base, role+".trial"))
-		receipt := enc(M{"boot": strings.TrimSpace(string(get("/proc/sys/kernel/random/boot_id"))), "build": m.Build, "epoch": m.Epoch, "policy": hash(get(policy)), "image": m.SHA256, "pid": c.Process.Pid, "provider": "mncs.platform.linux_lifecycle.v1"})
+		fields := M{"boot": strings.TrimSpace(string(get("/proc/sys/kernel/random/boot_id"))), "build": m.Build, "epoch": m.Epoch, "policy": hash(get(policy)), "image": m.SHA256, "pid": c.Process.Pid, "provider": "mncs.platform.linux_lifecycle.v1"}
+		if selectedProvider != "" {
+			fields["status_provider"] = selectedProvider
+		}
+		receipt := enc(fields)
 		put(join(base, role+".receipt"), receipt)
 		if display {
 			if os.Getenv("SDL_VIDEODRIVER") == "kmsdrm" && os.Getuid() == 1001 {
@@ -217,6 +225,9 @@ func rootLaunch(role string) {
 	case "consumer", "consumer-watch":
 		if role == "consumer" {
 			prepareCounter(rollingFile, uid)
+			if exists(serviceManifest) {
+				prepareStatusRoot()
+			}
 		}
 	default:
 		panic("unknown role")
