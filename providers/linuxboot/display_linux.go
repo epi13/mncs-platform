@@ -60,10 +60,17 @@ func pulse(data []byte, expected uint64) []byte {
 	return []byte(base + "\n")
 }
 func mirrorPulse(ack string, pid uint64, stop <-chan struct{}) {
-	var previous string
+	var previous, lastGraphics string
 	clock := time.NewTicker(2 * time.Second)
 	defer clock.Stop()
 	for {
+		if raw, err := os.ReadFile(ack + ".gfx"); err == nil {
+			if fields := graphicsCounters(raw, pid); fields != nil && string(fields) != lastGraphics {
+				if os.WriteFile(graphicsFile, fields, 0644) == nil {
+					lastGraphics = string(fields)
+				}
+			}
+		}
 		if data, err := os.ReadFile(ack); err == nil {
 			b := pulse(data, pid)
 			if b != nil && string(b) != previous {

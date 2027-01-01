@@ -174,6 +174,11 @@ func supervise(v *VM, role string) {
 			}
 			fmt.Printf("MNCS_DISPLAY_ACCEPTED %s %s", receipt, data)
 		}
+		if !display && arch == "aarch64" && os.Getuid() == 1000 && exists(rollingFile) {
+			stop := make(chan struct{})
+			defer close(stop)
+			go watchConsumer(c.Process.Pid, stop)
+		}
 		v.close()
 		select {
 		case err := <-done:
@@ -203,12 +208,16 @@ func rootLaunch(role string) {
 		env = append(env, "XDG_STATE_HOME=/home/workspace/.local/state", "XDG_RUNTIME_DIR=/run/workspace", "SDL_VIDEODRIVER=kmsdrm", "SDL_VIDEO_DRIVER=kmsdrm", "SDL_KMSDRM_DEVICE_INDEX=0")
 		if role == "display" {
 			preparePulse(uid)
+			prepareCounter(graphicsFile, uid)
 			f, e := os.OpenFile("/run/mncs-hdmi-receipt", os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, 0644)
 			must(e)
 			must(f.Chmod(0644))
 			must(syscall.Dup3(int(f.Fd()), 1, 0))
 		}
 	case "consumer", "consumer-watch":
+		if role == "consumer" {
+			prepareCounter(rollingFile, uid)
+		}
 	default:
 		panic("unknown role")
 	}
